@@ -1,6 +1,6 @@
 import { flowOrigins, isSuccessfulStateChange } from '../agent/state-change.js';
 import type { NetworkEntry } from '../evidence/recorder.js';
-import { accessibilityTreeOf } from '../codegen/aria-snapshot.js';
+import { accessibilityTreeOf } from '../browser/aria-snapshot.js';
 import { withTextFilter } from '../locator-syntax.js';
 import { escapeRegExp } from '../regexp.js';
 import { findCredentialReferences } from '../security/credential-references.js';
@@ -51,6 +51,42 @@ function mapStrings<T>(value: T, change: (text: string) => string): T {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, change)])) as T;
   }
   return value;
+}
+
+/** One replay of a flow, with everything the flow created renamed. */
+export interface RenamedReplay<Step> {
+  /** Names the flow gave to records it created. */
+  ownNames: string[];
+  /** The steps to replay. */
+  steps: Step[];
+  /** The result of that replay under the names the flow was explored with, to compare the pages of the two. */
+  asExplored<Result extends { finalSnapshot: string; steps: StepResult[] }>(result: Result): Result;
+}
+
+/**
+ * Prepares the replay of a flow under new names. `steps` are the ones that ran and `evidence` is their record, entry by
+ * entry: evidence has secrets taken out of its inputs, so it can say what the pages showed but not be replayed.
+ */
+export function renameForReplay<Step extends Omit<NamedStep, 'result'>>(
+  steps: readonly Step[],
+  evidence: readonly NamedStep[],
+  flow: { startUrl: string; startSnapshot: string },
+): RenamedReplay<Omit<Step, 'result'> & Pick<NamedStep, 'result'>> {
+  const ownNames = findOwnNames(evidence, flow);
+  const freshPart = createFreshPart();
+  const withPages = steps.map((step, position) => ({ ...step, result: evidence[position]?.result }));
+  return {
+    ownNames,
+    steps: fillFreshNames(withFreshNames(withPages, ownNames), freshPart),
+    asExplored: (result) => ({
+      ...result,
+      finalSnapshot: withExploredNames(result.finalSnapshot, ownNames, freshPart),
+      steps: result.steps.map((step) => ({
+        ...step,
+        snapshot: withExploredNames(step.snapshot, ownNames, freshPart),
+      })),
+    }),
+  };
 }
 
 /** Turns the names a replay used back into the ones the flow was explored with, to compare the pages of the two. */

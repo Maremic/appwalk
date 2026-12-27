@@ -1,7 +1,7 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertValidBurstCount } from '../limits.js';
 import { type ResponseFixture, type ResponseVariant } from '../response/variants.js';
-import { accessibilityTreeOf, firstHeadingName, treeLineText } from './aria-snapshot.js';
+import { accessibilityTreeOf, firstHeadingName, treeLineText } from '../browser/aria-snapshot.js';
 import { successLines } from '../agent/success.js';
 import { resolveCredentialReferences } from './credential-code.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from './locator.js';

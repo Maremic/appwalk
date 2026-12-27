@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { firstHeadingName, treeLineText } from '../../src/codegen/aria-snapshot.js';
+import { firstHeadingName, treeLineText } from '../../src/browser/aria-snapshot.js';
 
 test('reads a plain heading', () => {
   assert.equal(firstHeadingName('- heading "Order confirmed" [level=1]'), 'Order confirmed');
