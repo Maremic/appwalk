@@ -323,5 +323,6 @@ function responseVariantAudit(
     confirmed: 0,
     confirmedScenarios: [],
     skipped: [],
+    scenarios: [],
   };
 }

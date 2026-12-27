@@ -1,0 +1,121 @@
+import type { ExecutionReport, ReportFlow, ReportResponseScenario, ReportRun } from './contract.js';
+
+/** How a flow ended, in the one word the whole report uses for it: its colour, its filter and its label. */
+export type FlowState = 'bad' | 'check' | 'ok' | 'open';
+
+export const FLOW_STATES: readonly FlowState[] = ['bad', 'check', 'ok', 'open'];
+
+export const FLOW_STATE_LABEL: Record<FlowState, string> = {
+  bad: 'Confirmed problem',
+  check: 'To check',
+  ok: 'Replay confirmed',
+  open: 'Not confirmed',
+};
+
+export function flowState(flow: ReportFlow): FlowState {
+  if (flow.finding?.status === 'confirmed') return 'bad';
+  if (flow.finding?.status === 'suspected') return 'check';
+  return flow.replayConfirmed ? 'ok' : 'open';
+}
+
+export interface ScenarioView {
+  scenario: ReportResponseScenario;
+  /** The address of the changed response, without the application's own origin. */
+  address: string;
+  /** The flow whose response the scenario changes. */
+  base: FlowView;
+  /** The derived flow it became, when it was confirmed. */
+  flow?: FlowView;
+}
+
+export interface FlowView {
+  flow: ReportFlow;
+  run: RunView;
+  state: FlowState;
+  /** Set for a derived scenario that is shown under its baseline flow. */
+  parent?: FlowView;
+  scenarios: ScenarioView[];
+}
+
+export interface RunView {
+  run: ReportRun;
+  /** The fragment of the run's own page. */
+  anchor: string;
+  name: string;
+  /** The persona's role, such as "the Form Breaker", or the name of the run when that says more. */
+  role?: string;
+  /** The flows a reader sees in lists: the discovered ones, and a derived one whose baseline is not in the report. */
+  flows: FlowView[];
+  /** Derived scenarios, reached from their baseline flow. */
+  derived: FlowView[];
+}
+
+export interface ReportView {
+  report: ExecutionReport;
+  runs: RunView[];
+  flows: FlowView[];
+  /** Flows with a problem, the confirmed ones first. */
+  problems: FlowView[];
+  scenarios: ScenarioView[];
+  counts: Record<FlowState, number>;
+}
+
+function runRole(run: ReportRun, sharedPersona: boolean): string | undefined {
+  // Two runs of one persona can only be told apart by the names the user gave them.
+  if (sharedPersona && run.name !== run.persona) return run.name;
+  return run.personaTitle?.replace(/^[^,]+,\s*/, '').replace(/^the /, 'The ');
+}
+
+/** Arranges the report the way its pages show it, so that every page agrees on what is a flow, a problem and a scenario. */
+export function buildReportView(report: ExecutionReport): ReportView {
+  const origin = URL.canParse(report.url) ? new URL(report.url).origin : undefined;
+  const personaCounts = new Map<string, number>();
+  for (const run of report.runs) {
+    if (run.persona) personaCounts.set(run.persona, (personaCounts.get(run.persona) ?? 0) + 1);
+  }
+  const runs = report.runs.map((run): RunView => {
+    const view: RunView = {
+      run,
+      anchor: `persona-${run.id}`,
+      name: run.persona ?? run.name,
+      role: run.persona ? runRole(run, personaCounts.get(run.persona)! > 1) : undefined,
+      flows: [],
+      derived: [],
+    };
+    const views = run.flows.map((flow): FlowView => ({ flow, run: view, state: flowState(flow), scenarios: [] }));
+    const baselines = new Map(
+      views.filter(({ flow }) => flow.origin !== 'derived').map((item) => [item.flow.id, item]),
+    );
+    for (const item of views) {
+      item.parent =
+        item.flow.origin === 'derived' && item.flow.parentFlowId ? baselines.get(item.flow.parentFlowId) : undefined;
+      (item.parent ? view.derived : view.flows).push(item);
+    }
+    for (const audit of run.responseVariants) {
+      const base = [...baselines.values()].find(({ flow }) => flow.id.endsWith(`-flow-${audit.flowIndex + 1}`));
+      if (!base) continue;
+      base.scenarios = audit.scenarios.map((scenario) => ({
+        scenario,
+        address: scenario.url.startsWith(`${origin}/`) ? scenario.url.slice(origin!.length) : scenario.url,
+        base,
+        flow: views.find(({ flow }) => flow.id === scenario.flowId),
+      }));
+    }
+    return view;
+  });
+  const flows = runs.flatMap((run) => run.flows);
+  const inState = (state: FlowState): FlowView[] => flows.filter((flow) => flow.state === state);
+  return {
+    report,
+    runs,
+    flows,
+    problems: [...inState('bad'), ...inState('check')],
+    scenarios: flows.flatMap((flow) => flow.scenarios),
+    counts: {
+      bad: inState('bad').length,
+      check: inState('check').length,
+      ok: inState('ok').length,
+      open: inState('open').length,
+    },
+  };
+}

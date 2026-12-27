@@ -9,6 +9,7 @@ import {
   type CodegenOptions,
   type FlowEntries,
   type GeneratedSpecBundle,
+  type GeneratedTest,
 } from '../codegen/spec.js';
 
 /** A flow that could not be turned into a test; `index` is its position in the flows that were passed in. */
@@ -28,6 +29,8 @@ export interface GeneratedSuiteOutput {
   storageStatePaths: string[];
   /** Titles of tests emitted as `test.fixme` because they use a value that had to be redacted. */
   fixmeTests: string[];
+  /** The generated tests, each with the position of its flow in the flows that were passed in. */
+  tests: Array<GeneratedTest & { flowIndex: number }>;
 }
 
 function storageStateFileContent(path: string): string {
@@ -112,7 +115,7 @@ export function writeGeneratedSuite(
       accounts[name] = account;
     }
   }
-  const { bundle, skipped: skippedFlows } = generateIsolated(allFlows, { ...options, accounts });
+  const { bundle, usable, skipped: skippedFlows } = generateIsolated(allFlows, { ...options, accounts });
   const specPath = join(directory, 'discovered.spec.ts');
   writeFileSync(specPath, bundle.spec);
 
@@ -148,6 +151,7 @@ export function writeGeneratedSuite(
       : undefined,
     storageStatePaths: storageStates.map((state) => join(directory, state.relativePath)),
     fixmeTests: bundle.fixmeTests,
+    tests: bundle.tests.map((test, index) => ({ ...test, flowIndex: allFlows.indexOf(usable[index]!) })),
   };
 }
 

@@ -236,7 +236,14 @@ test('attachPopupDetection does not fire for a page appwalk opens itself via con
 });
 
 function personaWithDevice(devicePreset?: string): Persona {
-  return { name: 'Test persona', goal: '', intent: 'journey', verificationMode: 'completion', devicePreset };
+  return {
+    name: 'Test persona',
+    summary: '',
+    goal: '',
+    intent: 'journey',
+    verificationMode: 'completion',
+    devicePreset,
+  };
 }
 
 test('deviceContextOptions returns nothing for a persona without a device preset', () => {

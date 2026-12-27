@@ -1,0 +1,68 @@
+import type { ExecutionReport, ReportSafety } from './contract.js';
+import { escapeHtml, plural, summarizeReason } from './html-report-format.js';
+import { dot } from './html-report-flow-view.js';
+import type { FlowView, ReportView } from './html-report-model.js';
+
+function renderProblemRow({ flow, run, state }: FlowView): string {
+  return `<a class="problem-row" href="#${escapeHtml(flow.id)}">${dot(state)}<span class="text"><b>${escapeHtml(flow.title)}</b><span>${escapeHtml(summarizeReason(flow.finding!.summary))}</span><span class="muted small">${escapeHtml(run.name)}, ${plural(flow.steps.length, 'step')} to repeat it</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
+}
+
+/** The problems of the execution itself, not of the application: evidence that could not be read, flows that could not
+ * become tests, and runs that failed. */
+function renderExecutionIssues(view: ReportView): string {
+  const issues = [
+    ...view.runs
+      .filter(({ run }) => run.error)
+      .map(({ run, name, anchor }) => ({
+        tone: 'bad',
+        text: `<a href="#${escapeHtml(anchor)}">${escapeHtml(name)}</a> failed: ${escapeHtml(run.error!)}`,
+      })),
+    ...view.report.issues.map((issue) => ({
+      tone: issue.severity === 'error' ? 'bad' : 'check',
+      text: `${issue.source === 'evidence' && issue.line !== undefined ? `Evidence line ${issue.line}: ` : ''}${escapeHtml(issue.message)}`,
+    })),
+  ];
+  if (issues.length === 0) return '';
+  return `<div class="problem ${issues.some((issue) => issue.tone === 'bad') ? 'bad' : 'check'}"><h4>Issues with this run</h4><ul>${issues.map((issue) => `<li>${issue.text}</li>`).join('')}</ul></div>`;
+}
+
+function redirectSamples(report: ExecutionReport): ReportSafety['redirectSamples'] {
+  const samples = new Map(
+    report.runs
+      .flatMap((run) => run.safety.redirectSamples)
+      .map((sample) => [`${sample.method} ${sample.url}`, sample]),
+  );
+  return [...samples.values()].slice(0, 5);
+}
+
+/** A block rule that a redirect got past is not a limit on coverage but a rule that did not hold, so it is shown first
+ * and even when nothing was blocked. */
+function renderRedirectWarning(report: ExecutionReport): string {
+  const count = report.summary.redirectedPastRules;
+  if (count === 0) return '';
+  return `<div class="problem check"><h4>${plural(count, 'request')} reached a blocked URL through a redirect</h4><p>A block rule is applied to the first URL of a redirect chain only, so a redirect to a blocked URL was not stopped. Check what these requests did on the target.</p><ul>${redirectSamples(
+    report,
+  )
+    .map((sample) => `<li><code>${escapeHtml(sample.method)} ${escapeHtml(sample.url)}</code></li>`)
+    .join('')}</ul></div>`;
+}
+
+export function renderProblemsView(view: ReportView): string {
+  const group = (state: 'bad' | 'check', heading: string, note: string): string => {
+    const flows = view.problems.filter((flow) => flow.state === state);
+    if (flows.length === 0) return '';
+    return `<h2>${heading} (${flows.length})</h2><p class="lead">${note}</p>${flows.map(renderProblemRow).join('')}`;
+  };
+  const groups = [
+    group('bad', 'Confirmed problems', 'A persona reported a problem and replay reproduced the evidence for it.'),
+    group(
+      'check',
+      'To check by hand',
+      'A persona saw something odd, but replay did not confirm it. Some of these may not be bugs.',
+    ),
+  ].join('');
+  return `<section class="view" id="problems" data-tab="problems">
+    ${renderExecutionIssues(view)}${renderRedirectWarning(view.report)}
+    ${groups || `<h2>No problems reported</h2><p class="lead">No persona reported a problem. See <a href="#personas">what each of them tried</a>.</p>`}
+  </section>`;
+}

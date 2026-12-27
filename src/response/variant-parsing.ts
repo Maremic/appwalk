@@ -40,6 +40,15 @@ function hasOwnEntry(container: object, token: string | number): boolean {
   return typeof token === 'string' && Object.hasOwn(container, token);
 }
 
+function readJsonPath(root: unknown, path: string): unknown {
+  let current: unknown = root;
+  for (const token of parsePath(path) ?? []) {
+    if (current === null || typeof current !== 'object' || !hasOwnEntry(current, token)) return undefined;
+    current = (current as Record<string | number, unknown>)[token];
+  }
+  return current;
+}
+
 function setExistingJsonPath(root: unknown, path: string, value: unknown): boolean {
   const tokens = parsePath(path);
   if (!tokens) return false;
@@ -70,17 +79,37 @@ function parsePatches(raw: unknown[]): ResponsePatch[] | string {
   return patches;
 }
 
-export function applyResponseVariant(fixtures: ResponseFixture[], variant: ResponseVariant): ResponseFixture[] | null {
+/** The captured response a variant patches, or nothing when its selector does not name exactly one. */
+function variantSource(fixtures: ResponseFixture[], variant: ResponseVariant): ResponseFixture | undefined {
   const matches = fixtures.filter((fixture) => fixture.url === variant.sourceUrl);
   const methodMatches = variant.sourceMethod
     ? matches.filter((fixture) => fixture.method === variant.sourceMethod)
     : matches;
-  const source =
-    variant.sourceOccurrence !== undefined
-      ? methodMatches.find((fixture) => fixture.occurrence === variant.sourceOccurrence)
-      : methodMatches.length === 1
-        ? methodMatches[0]
-        : undefined;
+  if (variant.sourceOccurrence !== undefined) {
+    return methodMatches.find((fixture) => fixture.occurrence === variant.sourceOccurrence);
+  }
+  return methodMatches.length === 1 ? methodMatches[0] : undefined;
+}
+
+/** What a variant changes in the captured response, value by value, for the report. A path the response does not have
+ * is left without an original value. */
+export function describeResponseVariant(
+  fixtures: ResponseFixture[],
+  variant: ResponseVariant,
+): { method?: string; url: string; changes: Array<{ path: string; from?: unknown; to: unknown }> } {
+  const source = variantSource(fixtures, variant);
+  return {
+    method: source?.method ?? variant.sourceMethod,
+    url: variant.sourceUrl,
+    changes: variant.patches.map((patch) => {
+      const from = source && readJsonPath(source.body, patch.path);
+      return { path: patch.path, ...(from === undefined ? {} : { from }), to: patch.value };
+    }),
+  };
+}
+
+export function applyResponseVariant(fixtures: ResponseFixture[], variant: ResponseVariant): ResponseFixture[] | null {
+  const source = variantSource(fixtures, variant);
   if (!source) return null;
   const next = fixtures.map((fixture) => ({ ...fixture, body: jsonClone(fixture.body) }));
   const sourceIndex = fixtures.indexOf(source);

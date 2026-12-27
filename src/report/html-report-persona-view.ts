@@ -1,6 +1,7 @@
-import type { ReportFlow, ReportRun, ReportStopReason } from './contract.js';
-import { escapeHtml, metaRow, expectationTone } from './html-report-format.js';
-import { renderFlow, renderRuntimeIssue } from './html-report-flow-view.js';
+import type { ReportStopReason } from './contract.js';
+import { escapeHtml, expectationTone, plural } from './html-report-format.js';
+import { dot, renderFlowRow, renderRuntimeIssues } from './html-report-flow-view.js';
+import { FLOW_STATE_LABEL, FLOW_STATES, type FlowState, type ReportView, type RunView } from './html-report-model.js';
 
 const STOP_REASON_LABEL: Record<ReportStopReason, string> = {
   completed: 'exploration completed',
@@ -11,89 +12,86 @@ const STOP_REASON_LABEL: Record<ReportStopReason, string> = {
   cancelled: 'cancelled',
 };
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+const INTENT_LABEL = { journey: 'Uses the app normally', challenge: 'Tries to break things' } as const;
+
+function countIn(run: RunView, state: FlowState): number {
+  return run.flows.filter((flow) => flow.state === state).length;
 }
 
-/** How the run ended and what safety did to it: the part of its coverage a flow list does not show. */
-function renderRunFacts(run: ReportRun): string {
-  const facts = [STOP_REASON_LABEL[run.stopReason]];
-  if (run.safety.blockedRequests > 0) facts.push(`safety blocked ${plural(run.safety.blockedRequests, 'request')}`);
-  if (run.safety.redirectedPastRules > 0) {
-    facts.push(`${plural(run.safety.redirectedPastRules, 'request')} reached a blocked URL by redirect`);
+function renderCounts(run: RunView): string {
+  const counts = FLOW_STATES.filter((state) => countIn(run, state) > 0).map(
+    (state) => `<span class="state ${state}">${countIn(run, state)} ${FLOW_STATE_LABEL[state].toLowerCase()}</span>`,
+  );
+  if (run.run.error) counts.unshift('<span class="state bad">failed</span>');
+  return counts.length > 0 ? counts.join(', ') : 'no flows';
+}
+
+function renderPersonaCard(run: RunView): string {
+  const bar = FLOW_STATES.flatMap((state) =>
+    Array.from({ length: countIn(run, state) }, () => `<i class="${state}"></i>`),
+  );
+  return `<a class="card persona" href="#${escapeHtml(run.anchor)}"><b>${escapeHtml(run.name)}${run.role ? `<span>${escapeHtml(run.role)}</span>` : ''}</b>${run.run.personaSummary ? `<span class="about">${escapeHtml(run.run.personaSummary)}</span>` : ''}<span class="bar small" aria-hidden="true">${bar.join('')}</span><span class="small">${renderCounts(run)}</span></a>`;
+}
+
+/** Runs that found something first; the order of the runs decides between equals. */
+function bySeverity(a: RunView, b: RunView): number {
+  for (const state of ['bad', 'check', 'ok'] as const) {
+    const difference = countIn(b, state) - countIn(a, state);
+    if (difference !== 0) return difference;
   }
-  return `<div class="scope"><span class="eyebrow">Run</span>${metaRow(facts.map(escapeHtml))}</div>`;
+  return 0;
 }
 
-export function renderBrief(run: ReportRun): string {
-  const scope = run.scope ? `<div class="scope"><span class="eyebrow">Scope</span>${escapeHtml(run.scope)}</div>` : '';
-  const expectations =
-    run.expectations.length > 0
-      ? `<div class="expect"><span class="eyebrow">Expectations</span><ol>${run.expectationResults.map((result) => `<li>${escapeHtml(result.text)} <span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span></li>`).join('')}</ol></div>`
-      : '';
-  return `<div class="brief">
-    <h2>${escapeHtml(run.persona ?? run.name)}${run.personaIntent ? `<span class="intent ${escapeHtml(run.personaIntent)}">${escapeHtml(run.personaIntent)}</span>` : ''}</h2>
-    ${scope}${expectations}${renderRunFacts(run)}
-  </div>`;
+export function renderPersonasView(view: ReportView): string {
+  return `<section class="view" id="personas" data-tab="personas"><h2>Personas</h2>
+    <p class="lead">Each persona uses the app in its own way. Open one to see everything it tried, or go through <a href="#flows" data-filter="">${view.flows.length === 1 ? 'the one flow' : `all ${view.flows.length} flows`}</a>.</p>
+    <div class="cards">${[...view.runs].sort(bySeverity).map(renderPersonaCard).join('')}</div>
+  </section>`;
 }
 
-export function renderCase(run: ReportRun, index: number, active: boolean): string {
-  // Counts only baseline flows — derived response scenarios are nested under their baseline in
-  // the detail view, so they shouldn't inflate the top-level "N flows" count here either.
-  const baselineFlows = run.flows.filter((flow) => flow.origin !== 'derived');
-  const confirmed = baselineFlows.filter((flow) => flow.replayConfirmed).length;
-  const metaItems = [`${baselineFlows.length} flow${baselineFlows.length === 1 ? '' : 's'}`, `${confirmed} confirmed`];
-  if (run.error) metaItems.push(`<span class="text-critical">failed</span>`);
-  return `<button class="case" aria-current="${active}" data-case="run-${index}">
-    <div class="case-top"><span class="case-name">${escapeHtml(run.persona ?? run.name)}</span>${run.personaIntent ? `<span class="intent ${escapeHtml(run.personaIntent)}">${escapeHtml(run.personaIntent)}</span>` : ''}</div>
-    ${metaRow(metaItems).replace('class="meta-row"', 'class="meta-row case-meta"')}
-  </button>`;
+export function renderFlowsView(view: ReportView): string {
+  const filters = FLOW_STATES.filter((state) => view.counts[state] > 0).map(
+    (state) =>
+      `<button type="button" data-filter="${state}" aria-pressed="false">${dot(state)}${FLOW_STATE_LABEL[state]} ${view.counts[state]}</button>`,
+  );
+  return `<section class="view" id="flows" data-tab="personas"><a class="back" href="#personas">‹ Personas</a><h2>All flows</h2>
+    <div class="filters"><button type="button" data-filter="" aria-pressed="true">All ${view.flows.length}</button>${filters.join('')}</div>
+    ${view.flows.map(renderFlowRow).join('') || '<p class="empty">No flows were discovered.</p>'}
+  </section>`;
 }
 
-export function renderRunDetail(run: ReportRun, index: number, active: boolean): string {
-  const errorNote = run.error
-    ? `<div class="note critical"><span class="eyebrow">Run error</span><span>${escapeHtml(run.error)}</span></div>`
-    : '';
-  // Derived flows are confirmed response scenarios of a baseline flow, not independent flows —
-  // nest them under that baseline instead of listing them as flat, unrelated top-level cards.
-  const baselineFlows = run.flows.filter((flow) => flow.origin !== 'derived');
-  const baselineIds = new Set(baselineFlows.map((flow) => flow.id));
-  const derivedByParent = new Map<string, ReportFlow[]>();
-  const orphanedDerived: ReportFlow[] = [];
-  for (const flow of run.flows) {
-    if (flow.origin !== 'derived') continue;
-    if (!flow.parentFlowId || !baselineIds.has(flow.parentFlowId)) {
-      // Its baseline is not here to nest it under; it is still a confirmed scenario and a test exists for it.
-      orphanedDerived.push(flow);
-      continue;
-    }
-    const siblings = derivedByParent.get(flow.parentFlowId) ?? [];
-    siblings.push(flow);
-    derivedByParent.set(flow.parentFlowId, siblings);
-  }
-  const shownFlows = [...baselineFlows, ...orphanedDerived];
-  const flows =
-    shownFlows.length > 0
-      ? [
-          ...baselineFlows.map((flow) => {
-            const audit = run.responseVariants.find((candidate) =>
-              flow.id.endsWith(`-flow-${candidate.flowIndex + 1}`),
-            );
-            return renderFlow(flow, derivedByParent.get(flow.id) ?? [], audit);
-          }),
-          ...orphanedDerived.map((flow) => renderFlow(flow)),
-        ].join('')
-      : `<p class="empty">No flows discovered in this run.</p>`;
-  // What went wrong in the browser while exploring; the same kind of problem found during a flow's replay is shown
-  // under that flow.
-  const explorationIssues = run.runtimeErrors.filter((error) => error.phase === 'exploration' && !error.lifecycle);
-  const explorationNote =
-    explorationIssues.length > 0
-      ? `<div class="note warning"><span class="eyebrow">Runtime · exploration</span>${explorationIssues.map(renderRuntimeIssue).join('')}</div>`
-      : '';
-  return `<section class="persona-detail" id="run-${index}"${active ? '' : ' hidden'}>
-    ${renderBrief(run)}
-    ${errorNote}${explorationNote}
-    ${flows}
+/** The page of one persona's run: what it was asked to do, how it ended, and every flow it tried. */
+export function renderRunPage(view: RunView): string {
+  const { run } = view;
+  const facts = [
+    run.personaIntent ? (INTENT_LABEL[run.personaIntent] ?? run.personaIntent) : '',
+    STOP_REASON_LABEL[run.stopReason],
+    run.safety.blockedRequests > 0 ? `safety blocked ${plural(run.safety.blockedRequests, 'request')}` : '',
+    run.safety.redirectedPastRules > 0
+      ? `${plural(run.safety.redirectedPastRules, 'request')} reached a blocked URL by redirect`
+      : '',
+  ].filter(Boolean);
+  const expectations = run.expectationResults.map((result) => {
+    // The check that held is the one that showed the problem, so "met" would say the opposite of what was found.
+    const problem = view.flows.find(({ flow }) => flow.finding && result.flows.includes(flow.id));
+    const chip =
+      problem && result.status === 'met'
+        ? `<a class="chip warning" href="#${escapeHtml(problem.flow.id)}">see the problem</a>`
+        : `<span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span>`;
+    return `<li>${escapeHtml(result.text)} ${chip}</li>`;
+  });
+  return `<section class="view" id="${escapeHtml(view.anchor)}" data-tab="personas"><a class="back" href="#personas">‹ Personas</a>
+    <header class="title"><h2>${escapeHtml(view.name)}${view.role ? ` <span>${escapeHtml(view.role)}</span>` : ''}</h2>
+      ${run.personaSummary ? `<p>${escapeHtml(run.personaSummary)}</p>` : ''}
+      <p class="small">${renderCounts(view)}</p><p class="muted small">${facts.map(escapeHtml).join(' · ')}</p></header>
+    ${run.error ? `<div class="problem bad"><h4>The run failed</h4><p>${escapeHtml(run.error)}</p></div>` : ''}
+    ${run.scope ? `<h4>Scope</h4><p>${escapeHtml(run.scope)}</p>` : ''}
+    ${expectations.length > 0 ? `<h4>Expectations</h4><ol class="expectations">${expectations.join('')}</ol>` : ''}
+    <div class="rows">${view.flows.map(renderFlowRow).join('') || '<p class="empty">No flows discovered in this run.</p>'}</div>
+    ${renderRuntimeIssues(
+      // The same kind of problem found during a flow's replay is shown on the page of that flow.
+      run.runtimeErrors.filter((error) => error.phase === 'exploration' && !error.lifecycle),
+      'Browser errors during exploration',
+    )}
   </section>`;
 }

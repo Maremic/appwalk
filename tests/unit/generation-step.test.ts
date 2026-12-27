@@ -107,6 +107,24 @@ test('a flow that cannot be generated leaves a report with the others generated 
   });
 });
 
+test('each flow of the report carries the test generated from it, also after a flow that was left out', () => {
+  const derived = (name: string): ConfirmedFlow => ({
+    ...flow(name, 'click'),
+    origin: 'derived',
+    scenarioId: name,
+    fixtureBaseId: name,
+  });
+  withBatch([[flow('Broken', 'frobnicate'), derived('First')], [derived('Second')]], (batch, directory) => {
+    const result = generateTestSuite(batch, { ...batch.args, output: directory });
+    const report = writeExecutionReport(batch, 'run', execution, result.generation);
+    assert.deepEqual(
+      report.runs.map((run) => run.flows.map(({ id, test }) => [id, test?.title, test?.skipped])),
+      [[['First', 'First', false]], [['Second', 'Second', false]]],
+    );
+    assert.match(report.runs[1]!.flows[0]!.test!.code, /^test\('Second', [^]*#buy'\)\.click\(\);\n}\);$/);
+  });
+});
+
 test('when nothing can be generated the report is still written and fails the execution', () => {
   withBatch(
     [[flow('First', 'click')]],
