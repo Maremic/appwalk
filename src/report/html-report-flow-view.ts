@@ -1,4 +1,10 @@
-import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportStep } from './contract.js';
+import type {
+  ReportFlow,
+  ReportResponseVariantAudit,
+  ReportRuntimeError,
+  ReportStep,
+  ReportStepExpectation,
+} from './contract.js';
 import { actionLabel } from '../agent/action-labels.js';
 import {
   escapeHtml,
@@ -23,7 +29,13 @@ export function renderFlowRow({ flow, state, scenarios }: FlowView): string {
   return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b>${tags.map((tag) => `<span class="tag">${tag}</span>`).join('')}<span class="state ${state}">${FLOW_STATE_LABEL[state]}</span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
-function renderStep(step: ReportStep): string {
+/** On a flow that reports a problem, a check that holds shows the problem, not that the expectation is fine. */
+function renderExpectation({ index, status, detail }: ReportStepExpectation, isProblem: boolean): string {
+  if (isProblem && status === 'met') return `<div class="step-note muted">check for expectation ${index} passed</div>`;
+  return `<div class="step-note ${expectationTone(status)}">expectation ${index} ${escapeHtml(status)}${status === 'met' ? '' : `: ${escapeHtml(detail)}`}</div>`;
+}
+
+function renderStep(step: ReportStep, isProblem: boolean): string {
   const parts = [`<span class="verb">${escapeHtml(step.action)}</span>`];
   if (step.target) parts.push(renderTarget(step.target));
   if (step.value !== undefined) parts.push(`<span class="value">${escapeHtml(step.value)}</span>`);
@@ -31,9 +43,7 @@ function renderStep(step: ReportStep): string {
     step.error
       ? `<div class="step-note critical">${escapeHtml(step.errorLabel ?? 'Action failed')}: ${escapeHtml(summarizeReason(step.error))}</div>`
       : '',
-    step.expectation
-      ? `<div class="step-note ${expectationTone(step.expectation.status)}">expectation ${step.expectation.index} ${escapeHtml(step.expectation.status)}${step.expectation.status === 'met' ? '' : `: ${escapeHtml(step.expectation.detail)}`}</div>`
-      : '',
+    step.expectation ? renderExpectation(step.expectation, isProblem) : '',
     step.safetyBlocked
       ? `<div class="step-note warning">Safety policy blocked ${plural(step.safetyBlocked, 'request')}</div>`
       : '',
@@ -182,7 +192,9 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
     flow.origin === 'discovered'
       ? flow.discoveryVerified
         ? 'verified in discovery'
-        : 'not verified in discovery'
+        : isProblem
+          ? ''
+          : 'not verified in discovery'
       : '',
     flow.origin === 'derived' ? 'response variant' : '',
   ].filter(Boolean);
@@ -192,7 +204,7 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
     <header class="title"><span class="badge ${state}">${FLOW_STATE_LABEL[state]}</span><h2>${escapeHtml(flow.title)}</h2>
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
     <div class="columns"><div class="story">${renderStory(view)}</div>
-      <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? `<ol class="steps">${flow.steps.map(renderStep).join('')}</ol>` : '<p class="muted">No recorded steps.</p>'}</div></div>
+      <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? `<ol class="steps">${flow.steps.map((step) => renderStep(step, isProblem)).join('')}</ol>` : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}
     ${flow.test ? `<h3>Generated test</h3>${flow.test.skipped ? `<p class="muted">${SKIPPED_TEST_NOTE}</p>` : ''}${renderCode(flow.test.code)}` : ''}
     ${renderNeighbours(isProblem ? report.problems : parent ? [] : run.flows, view)}

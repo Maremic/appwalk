@@ -823,6 +823,45 @@ test('the stamp in report.html and the terminal summary say what the exit code s
   }
 });
 
+test('report.html does not call an expectation met when its check is what showed the problem', () => {
+  const [base] = reportInput().runs;
+  const flow = (number: number, title: string) => ({
+    id: `run-1-flow-${number}`,
+    title,
+    summary: title,
+    origin: 'discovered' as const,
+    discoveryVerified: false,
+    replayConfirmed: false,
+    runtimeIssues: [],
+    steps: [
+      {
+        number: 1,
+        action: 'Verify expectation',
+        target: 'main',
+        expectation: { index: number, status: 'met' as const, detail: 'shown' },
+      },
+    ],
+  });
+  const run = {
+    ...base!,
+    expectations: ['Foreign bookings stay closed', 'The list loads'],
+    flows: [
+      { ...flow(1, 'Foreign booking'), finding: { flowIndex: 0, status: 'confirmed' as const, summary: 'It opened' } },
+      flow(2, 'List'),
+    ],
+    findings: [{ flowIndex: 0, status: 'confirmed' as const, summary: 'It opened' }],
+  };
+  const html = renderHtmlReport(buildExecutionReport(reportInput({ runs: [run] })));
+  assert.match(html, /<h1>1 confirmed problem<\/h1>/);
+  assert.doesNotMatch(html, /class="stamp/, 'the headline says it already');
+  assert.match(html, /Foreign bookings stay closed <a class="chip warning" href="#run-1-flow-1">see the problem<\/a>/);
+  assert.match(html, /The list loads <span class="chip success">met<\/span>/);
+  assert.match(html, /check for expectation 1 passed/);
+  assert.doesNotMatch(html, /expectation 1 met/);
+  assert.match(html, /expectation 2 met/);
+  assert.equal(html.match(/not verified in discovery/g)?.length, 1, 'only the flow without a problem says so');
+});
+
 test('report.html shows what the documentation promises for a flow that needs review and for the run it belongs to', () => {
   const [base] = reportInput().runs;
   const flow = {

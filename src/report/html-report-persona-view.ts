@@ -71,10 +71,15 @@ export function renderRunPage(view: RunView): string {
       ? `${plural(run.safety.redirectedPastRules, 'request')} reached a blocked URL by redirect`
       : '',
   ].filter(Boolean);
-  const expectations = run.expectationResults.map(
-    (result) =>
-      `<li>${escapeHtml(result.text)} <span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span></li>`,
-  );
+  const expectations = run.expectationResults.map((result) => {
+    // The check that held is the one that showed the problem, so "met" would say the opposite of what was found.
+    const problem = view.flows.find(({ flow }) => flow.finding && result.flows.includes(flow.id));
+    const chip =
+      problem && result.status === 'met'
+        ? `<a class="chip warning" href="#${escapeHtml(problem.flow.id)}">see the problem</a>`
+        : `<span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span>`;
+    return `<li>${escapeHtml(result.text)} ${chip}</li>`;
+  });
   return `<section class="view" id="${escapeHtml(view.anchor)}" data-tab="personas"><a class="back" href="#personas">‹ Personas</a>
     <header class="title"><h2>${escapeHtml(view.name)}${view.role ? ` <span>${escapeHtml(view.role)}</span>` : ''}</h2>
       ${run.personaSummary ? `<p>${escapeHtml(run.personaSummary)}</p>` : ''}

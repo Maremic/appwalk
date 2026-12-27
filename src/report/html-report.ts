@@ -56,6 +56,7 @@ function renderTabs(view: ReportView): string {
 
 export function renderHtmlReport(report: ExecutionReport): string {
   const view = buildReportView(report);
+  // Exit code 1 means confirmed findings and nothing else, which the headline already says.
   const stamp = describeOutcome(report);
   const pages = [
     renderProblemsView(view),
@@ -86,7 +87,7 @@ ${REPORT_CSS}
   <div class="top"><b>${escapeHtml(report.url)}</b><span class="muted">${formatDate(report.startedAt)} · ${escapeHtml(formatDuration(report.startedAt, report.completedAt))}</span></div>
   <div class="result">
     <h1>${escapeHtml(headline(view))}</h1>
-    <div class="stamp ${stamp.tone}"><span class="dot"></span>${escapeHtml(stamp.label)}</div>
+    ${report.exitCode === 1 && view.counts.bad > 0 ? '' : `<div class="stamp ${stamp.tone}"><span class="dot"></span>${escapeHtml(stamp.label)}</div>`}
     ${renderBreakdown(view)}
   </div>
   ${renderTabs(view)}
