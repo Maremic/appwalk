@@ -103,6 +103,7 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
         flows: flowIndexes.map((flowIndex) => ({
           finalText: `${runId} flow ${flowIndex + 1}`,
           verified: true,
+          outcome: 'as_expected',
           startIndex: flowIndex,
           endIndex: flowIndex,
           startUrl: FLOW_START_URL,

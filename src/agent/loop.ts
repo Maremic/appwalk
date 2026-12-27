@@ -20,7 +20,7 @@ import { pageRequestsNote } from './page-requests.js';
 import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import { actionLabel } from './action-labels.js';
 import { buildSystemPrompt } from './system-prompt.js';
-import type { FlowResult, LoopResult, LoopStep } from './loop-types.js';
+import type { FlowOutcome, FlowResult, LoopResult, LoopStep } from './loop-types.js';
 import {
   actionBudgetCost,
   actionDescription,
@@ -292,6 +292,14 @@ async function exploreFlows(
       // provider as context for the next flow, so it is redacted here, once, like a plain-text ending is.
       const finalText = redactor.text(completionInput.summary as string);
       const title = typeof completionInput.title === 'string' ? redactor.text(completionInput.title) : undefined;
+      const outcome = completionInput.outcome as FlowOutcome;
+      // A problem named without its own description is still described by the summary.
+      const problem =
+        outcome === 'problem'
+          ? typeof completionInput.problem === 'string'
+            ? redactor.text(completionInput.problem)
+            : finalText
+          : undefined;
       const currentState = await toStepResult(page, redactor);
 
       const step: LoopStep = { finalText, result: currentState };
@@ -337,8 +345,11 @@ async function exploreFlows(
         finalText,
         title,
         verified,
+        outcome,
+        problem,
         startUrl: flowStartUrl,
       });
+      if (problem) options.logger?.warn(`Flow ${flows.length}: possible problem — ${problem}`);
       options.logger?.success(`Flow ${flows.length} discovered${title ? `: ${title}` : ''}`);
       options.logger?.debug('flow.completed', 'Agent completed a flow', {
         flowIndex,

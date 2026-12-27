@@ -381,8 +381,21 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           minLength: 1,
           maxLength: 2_000,
         },
+        outcome: {
+          type: 'string',
+          enum: ['as_expected', 'problem', 'not_tested'],
+          description:
+            'Your judgement of the application, not of your own success: `as_expected` when it behaved correctly, which includes correctly refusing an invalid or unauthorized attempt; `problem` when it misbehaved in a way that harms or misleads a user; `not_tested` when the flow ended before you could tell.',
+        },
+        problem: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 1_000,
+          description:
+            'Only with outcome `problem`: what is wrong and what should have happened instead, in one or two sentences.',
+        },
       },
-      required: ['summary'],
+      required: ['summary', 'outcome'],
     },
   },
 ];

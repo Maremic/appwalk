@@ -8,7 +8,7 @@ import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } f
 import { isInfrastructureUrl } from '../url.js';
 import type { ExpectationObservation } from '../types.js';
 import type { ReplayResult } from '../verify/replay.js';
-import type { SafetyEvent } from './run-types.js';
+import type { FlowFinding, SafetyEvent } from './run-types.js';
 import type { ExplorationRun } from './orchestrate.js';
 
 export function emptySafety(): ReportSafety {
@@ -174,6 +174,43 @@ export function hasMinimumChallengeEvidence(
       (error) => isApplicationError(error) && (error.url === undefined || isFlowRequest(error.url, origins)),
     )
   );
+}
+
+/** Why a replay does not confirm the problem an agent reported in an unverified challenge flow, or nothing when it does. */
+export function unconfirmedFindingReason(replay: ReplayResult, hasEvidence: boolean): string | undefined {
+  if (replay.failedAt) return `step ${replay.failedAt.step}, ${replay.failedAt.action}: ${replay.failedAt.error}`;
+  if (replay.safetyBlocked > 0)
+    return `Replay was limited by safety policy: ${replay.safetyBlocked} request${replay.safetyBlocked === 1 ? '' : 's'} blocked.`;
+  if (!replay.expectationsReproduced) return 'The replay did not reproduce one or more expectation signals.';
+  if (replay.verificationPassed) return 'The replay defended the application on the clean session.';
+  if (!hasEvidence)
+    return 'The flow recorded no decided expectation check, and no failed request or runtime error of the application — not enough evidence to confirm either way.';
+  return undefined;
+}
+
+/**
+ * The problems agents reported that replay did not confirm. They come from the agent's own words alone, so they are
+ * kept apart from confirmed findings, but a problem a persona saw must not be lost in the text of a flow because the
+ * flow counted as completed, could not be replayed, or was never replayed at all.
+ */
+export function suspectedFindings(
+  flows: readonly FlowResult[],
+  replay: {
+    /** Flows that already have a confirmed finding. */
+    settled: ReadonlySet<number>;
+    replayConfirmed: ReadonlySet<number>;
+    unconfirmedReasons: Readonly<Record<number, string>>;
+  },
+): FlowFinding[] {
+  return flows.flatMap((flow, flowIndex): FlowFinding[] => {
+    if (flow.problem === undefined || replay.settled.has(flowIndex)) return [];
+    const failure =
+      replay.unconfirmedReasons[flowIndex] ??
+      (replay.replayConfirmed.has(flowIndex)
+        ? 'Replay reached the same result, but no rule of Appwalk says that this result is wrong.'
+        : 'The flow was not replayed.');
+    return [{ flowIndex, status: 'suspected', summary: flow.problem, failure }];
+  });
 }
 
 /**

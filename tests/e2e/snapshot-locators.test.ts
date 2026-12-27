@@ -86,6 +86,31 @@ test('a locator built from an attribute another element shares is not offered; t
   }
 });
 
+// A replay loads the page again. An id made up on each load is gone by then, however unique it was.
+test('an id generated on each load is offered only when nothing else names the control', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <main>
+        <textarea id="task-add-textarea-zwdo486kh" placeholder="Add a task"></textarea>
+        <input id="email" aria-label="Email">
+        <input id="field-k3x9qp2vd">
+      </main>
+    `);
+    const interactive = (await captureSnapshot(page)).split('Interactive elements:')[1]!;
+    assert.match(interactive, /textbox "Add a task" \| locator: role=textbox\[name="Add a task"\]/);
+    assert.match(
+      interactive,
+      /textbox "Email" \| locator: \[id="email"\]/,
+      'an id its author wrote is still preferred',
+    );
+    assert.match(interactive, /locator: \[id="field-k3x9qp2vd"\]/, 'better than no locator at all');
+  } finally {
+    await browser.close();
+  }
+});
+
 // A page can put a stylesheet or a script inside a control or a landmark. Its source is not text anyone reads, and
 // Playwright leaves it out when it matches text, so the name and a text locator leave it out as well.
 test('a control is named by the text it shows, not by a stylesheet or script inside it', async () => {

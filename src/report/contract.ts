@@ -19,7 +19,7 @@ const plural = (count: number, noun: string): string => `${count} ${noun}${count
 function inconclusiveCauses(report: ExecutionReport): string {
   const { summary } = report;
   const causes: string[] = [];
-  if (summary.inconclusiveFindings > 0) causes.push(`${plural(summary.inconclusiveFindings, 'finding')} inconclusive`);
+  if (summary.suspectedFindings > 0) causes.push(`${plural(summary.suspectedFindings, 'suspected problem')} to check`);
   if (summary.replayConfirmed === 0) causes.push('nothing replay-confirmed');
   const exhaustedRuns = report.runs.filter((run) => run.exhausted).length;
   const coverage = [
@@ -72,12 +72,14 @@ export const REPORT_EXIT_CODES = {
   cancelled: EXIT_CODES.interrupted,
 } as const satisfies Record<ExecutionOutcome, number>;
 
+/** `confirmed`: the agent reported a problem and replay reproduced the evidence for it. `suspected`: the agent reported
+ * a problem that replay could not confirm; a person has to check it. */
 export interface ReportFinding {
   id: string;
   runId: string;
   runName: string;
   flowIndex: number;
-  status: 'confirmed' | 'inconclusive';
+  status: 'confirmed' | 'suspected';
   summary: string;
   failure?: string;
 }
@@ -134,7 +136,7 @@ export interface ReportFlow {
     lastSnapshot: string;
   };
   finding?: {
-    status: 'confirmed' | 'inconclusive';
+    status: 'confirmed' | 'suspected';
     summary: string;
     failure?: string;
   };
@@ -246,11 +248,10 @@ export interface ExecutionReport {
     replayConfirmed: number;
     generatedTests: number;
     confirmedFindings: number;
-    inconclusiveFindings: number;
-    /** Every flow that is neither replay-confirmed nor a confirmed finding — it did not verify,
-     * the replay could not reproduce it, or the evidence was insufficient. A superset of
-     * `inconclusiveFindings`: it also covers journey flows that simply never replay-confirmed,
-     * which carry no finding at all. */
+    suspectedFindings: number;
+    /** Every flow a person should look at: one with a suspected problem, replay-confirmed or not, and one that is
+     * neither replay-confirmed nor a confirmed finding (it did not verify, the replay could not reproduce it, or the
+     * evidence was insufficient). */
     needsReview: number;
     errors: number;
     evidenceWarnings: number;
@@ -366,10 +367,11 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
   });
   const findings = runs.flatMap((run) => run.findings);
   const confirmedFindings = findings.filter((finding) => finding.status === 'confirmed').length;
-  const inconclusiveFindings = findings.filter((finding) => finding.status === 'inconclusive').length;
+  const suspectedFindings = findings.filter((finding) => finding.status === 'suspected').length;
   const needsReview = runs.reduce(
     (total, run) =>
-      total + run.flows.filter((flow) => !flow.replayConfirmed && flow.finding?.status !== 'confirmed').length,
+      total +
+      run.flows.filter((flow) => (flow.finding ? flow.finding.status === 'suspected' : !flow.replayConfirmed)).length,
     0,
   );
   const errors = runs.filter((run) => Boolean(run.error)).length;
@@ -399,7 +401,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
         ? 'inconclusive'
         : confirmedFindings > 0
           ? 'findings'
-          : inconclusiveFindings > 0 || replayConfirmed === 0 || coverageIncomplete
+          : suspectedFindings > 0 || replayConfirmed === 0 || coverageIncomplete
             ? 'inconclusive'
             : 'passed';
 
@@ -419,7 +421,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       replayConfirmed,
       generatedTests: input.generatedTests,
       confirmedFindings,
-      inconclusiveFindings,
+      suspectedFindings,
       needsReview,
       errors,
       evidenceWarnings: input.issues?.length ?? 0,

@@ -1,6 +1,7 @@
 import type { JSHandle, Page } from 'playwright';
 import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
+import { looksGeneratedId } from './generated-id.js';
 
 interface InteractiveElementObservation {
   tag: string;
@@ -10,11 +11,19 @@ interface InteractiveElementObservation {
   /** The ways to name a control that are not unique by construction, best first; resolved to `locator` once
    * Playwright has counted them. */
   locatorCandidates?: string[];
+  /** Locators built from an attribute no other element shares, best first. */
+  attributeLocators?: AttributeLocator[];
   state: string[];
   placeholder?: string;
   href?: string;
   options?: string[];
   multiple?: boolean;
+}
+
+interface AttributeLocator {
+  locator: string;
+  /** The id the locator names, for one built from an id. */
+  id?: string;
 }
 
 interface FrameObservation {
@@ -159,23 +168,24 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         const cssLocator = stableCssLocator(tag, htmlElement.classList);
         // An attribute is a locator only when no other element in the page carries the same value: two links to
         // one address, an id a template repeats or a test id on every card would each make the agent's step fail.
-        const attributeLocator = [
-          testId ? `[data-testid=${JSON.stringify(testId)}]` : undefined,
-          id ? `[id=${JSON.stringify(id)}]` : undefined,
-          nameAttribute ? `${tag}[name=${JSON.stringify(nameAttribute)}]` : undefined,
+        const attributeLocators = [
+          testId ? { locator: `[data-testid=${JSON.stringify(testId)}]` } : undefined,
+          id ? { locator: `[id=${JSON.stringify(id)}]`, id } : undefined,
+          nameAttribute ? { locator: `${tag}[name=${JSON.stringify(nameAttribute)}]` } : undefined,
           rawHref && tag === 'a' && !/[?#]/.test(rawHref) && rawHref.length <= 200
-            ? `a[href=${JSON.stringify(rawHref)}]`
+            ? { locator: `a[href=${JSON.stringify(rawHref)}]` }
             : undefined,
-        ].find((candidate) => candidate !== undefined && matchesOnlyOneElement(candidate));
-        // An attribute locator is unique already. Otherwise every way to name the control is offered in order of
-        // preference, and Playwright decides below which of them finds this control alone.
-        const locatorCandidates = attributeLocator
-          ? [attributeLocator]
-          : [
-              name && text && text.length <= 100 && name === ownText ? `text=${JSON.stringify(name)}` : undefined,
-              name && role ? `role=${role}[name=${JSON.stringify(name)}]` : undefined,
-              cssLocator,
-            ].filter((candidate): candidate is string => candidate !== undefined);
+        ].filter((candidate) => candidate !== undefined && matchesOnlyOneElement(candidate.locator)) as Array<{
+          locator: string;
+          id?: string;
+        }>;
+        // The other ways to name the control, in order of preference: used when no attribute will do, and Playwright
+        // decides below which of them finds this control alone.
+        const locatorCandidates = [
+          name && text && text.length <= 100 && name === ownText ? `text=${JSON.stringify(name)}` : undefined,
+          name && role ? `role=${role}[name=${JSON.stringify(name)}]` : undefined,
+          cssLocator,
+        ].filter((candidate): candidate is string => candidate !== undefined);
         const state: string[] = [];
         if ('disabled' in htmlElement && Boolean((htmlElement as HTMLButtonElement).disabled)) state.push('disabled');
         if (htmlElement.getAttribute('aria-disabled') === 'true') state.push('disabled');
@@ -212,8 +222,8 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
           tag,
           role,
           name,
-          locator: locatorCandidates[0],
-          locatorCandidates: attributeLocator ? undefined : locatorCandidates,
+          locatorCandidates,
+          attributeLocators,
           state,
           placeholder,
           href,
@@ -325,8 +335,13 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
     const nodes = await domHandle.getProperty('nodes');
     await Promise.all(
       domObservation.interactiveElements.map(async (element, index) => {
-        if (element.locatorCandidates)
-          element.locator = await ownLocator(page, element.locatorCandidates, nodes, index);
+        const { attributeLocators = [], locatorCandidates = [] } = element;
+        // An id made up on each load finds nothing in the replay, so it is offered only when nothing else names the control.
+        element.locator =
+          attributeLocators.find(({ id }) => id === undefined || !looksGeneratedId(id))?.locator ??
+          (await ownLocator(page, locatorCandidates, nodes, index)) ??
+          attributeLocators[0]?.locator;
+        delete element.attributeLocators;
         delete element.locatorCandidates;
       }),
     );

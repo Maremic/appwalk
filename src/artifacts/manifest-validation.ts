@@ -217,7 +217,15 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
       const finding = recordAt(item.finding, `${flowPath}.finding`, issues);
       if (finding) {
         knownKeys(finding, new Set(['status', 'summary', 'failure']), `${flowPath}.finding`, issues);
-        enumValue(finding, 'status', `${flowPath}.finding`, new Set(['confirmed', 'inconclusive']), issues, true);
+        // `inconclusive` was written up to 0.4.0; nothing reads the status, so an older bundle still generates.
+        enumValue(
+          finding,
+          'status',
+          `${flowPath}.finding`,
+          new Set(['confirmed', 'suspected', 'inconclusive']),
+          issues,
+          true,
+        );
         requiredString(finding, 'summary', `${flowPath}.finding`, issues);
         optionalString(finding, 'failure', `${flowPath}.finding`, issues);
       }

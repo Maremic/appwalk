@@ -118,7 +118,7 @@ test('the agent loop starts every later flow from the baseline, not from what th
     await baselinePage.reload();
     const provider = new ScriptedProvider([
       call('1', 'click', { locator: '#dirty' }),
-      call('2', 'flowComplete', { summary: 'Left a mess' }),
+      call('2', 'flowComplete', { outcome: 'as_expected', summary: 'Left a mess' }),
       { type: 'text', text: 'done' },
     ]);
 
@@ -144,7 +144,7 @@ test('a flow that ends offline does not break the next flow', async () => {
     const baseline = await baselineContext.storageState({ indexedDB: true });
     const provider = new ScriptedProvider([
       call('1', 'setOffline', { offline: true }),
-      call('2', 'flowComplete', { summary: 'Went offline' }),
+      call('2', 'flowComplete', { outcome: 'as_expected', summary: 'Went offline' }),
       { type: 'text', text: 'done' },
     ]);
 
@@ -166,7 +166,7 @@ test('a network arm and a viewport from one flow do not leak into the next', asy
       call('1', 'setViewportSize', { width: 320, height: 480 }),
       // Armed last: an unused arm is only discarded by the next tool action, and flowComplete is not one.
       call('2', 'simulateFailure', { urlPattern: '**/*', mode: '500' }),
-      call('3', 'flowComplete', { summary: 'Armed a failure and shrank the window' }),
+      call('3', 'flowComplete', { outcome: 'as_expected', summary: 'Armed a failure and shrank the window' }),
       { type: 'text', text: 'done' },
     ]);
 

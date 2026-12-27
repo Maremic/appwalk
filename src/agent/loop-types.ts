@@ -9,6 +9,8 @@ export interface LoopStep {
   safetyBlocked?: number;
 }
 
+export type FlowOutcome = 'as_expected' | 'problem' | 'not_tested';
+
 export interface FlowResult {
   /** Indices into the returned `history` array — inclusive range covering just this flow's steps. */
   startIndex: number;
@@ -16,6 +18,10 @@ export interface FlowResult {
   finalText: string;
   title?: string;
   verified: boolean;
+  /** The agent's own judgement of how the application behaved, given when it completed the flow. */
+  outcome: FlowOutcome;
+  /** What the agent says is wrong, when the outcome is `problem`. */
+  problem?: string;
   /** URL captured at the flow's starting point, which may differ from the CLI's root URL. */
   startUrl: string;
 }

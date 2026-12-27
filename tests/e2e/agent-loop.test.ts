@@ -93,7 +93,10 @@ test('charges every burst repetition against the agent action budget', async () 
         type: 'tool_call',
         toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#target', count: 3 } },
       },
-      { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'Rapid submit' } } },
+      {
+        type: 'tool_call',
+        toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Rapid submit' } },
+      },
     ]);
 
     const result = await runAgentLoop(page, provider, { maxSteps: 3 });
@@ -138,7 +141,11 @@ test('a popup discovered mid-flow is reachable via switchTab inside the real age
       { type: 'tool_call', toolCall: { id: '2', name: 'switchTab', input: { tabId: 'tab-1' } } },
       {
         type: 'tool_call',
-        toolCall: { id: '3', name: 'flowComplete', input: { summary: 'Reached the popup via switchTab.' } },
+        toolCall: {
+          id: '3',
+          name: 'flowComplete',
+          input: { outcome: 'as_expected', summary: 'Reached the popup via switchTab.' },
+        },
       },
     ]);
 
@@ -359,14 +366,25 @@ test('a Lena flow that only arms latency and ends is not verified, one that comp
       },
       {
         type: 'tool_call',
-        toolCall: { id: '2', name: 'flowComplete', input: { summary: 'Armed latency and stopped' } },
+        toolCall: {
+          id: '2',
+          name: 'flowComplete',
+          input: { outcome: 'as_expected', summary: 'Armed latency and stopped' },
+        },
       },
       {
         type: 'tool_call',
         toolCall: { id: '3', name: 'simulateLatency', input: { urlPattern: '**/order-complete', delayMs: 0 } },
       },
       { type: 'tool_call', toolCall: { id: '4', name: 'click', input: { locator: 'role=link[name="Order"]' } } },
-      { type: 'tool_call', toolCall: { id: '5', name: 'flowComplete', input: { summary: 'Ordered under latency' } } },
+      {
+        type: 'tool_call',
+        toolCall: {
+          id: '5',
+          name: 'flowComplete',
+          input: { outcome: 'as_expected', summary: 'Ordered under latency' },
+        },
+      },
       { type: 'text', text: 'done' },
     ]);
 
@@ -439,7 +457,10 @@ test('a flow whose defining action failed or did nothing is not verified, one th
           type: 'tool_call',
           toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#missing', count: 3 } },
         },
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
       ],
       maxSteps: 6,
       verified: false,
@@ -452,7 +473,10 @@ test('a flow whose defining action failed or did nothing is not verified, one th
           type: 'tool_call',
           toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#buy', count: 20 } },
         },
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
       ],
       maxSteps: 3,
       verified: false,
@@ -465,7 +489,10 @@ test('a flow whose defining action failed or did nothing is not verified, one th
           type: 'tool_call',
           toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#buy', count: 3 } },
         },
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
       ],
       maxSteps: 6,
       verified: true,
@@ -519,7 +546,10 @@ test('a flow is verified as preserved only when an action succeeded and a check 
         ...(check
           ? [{ type: 'tool_call' as const, toolCall: { id: '1b', name: 'verifyExpectation', input: keepStillThere } }]
           : []),
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
         { type: 'text', text: 'done' },
       ]);
 
@@ -557,7 +587,7 @@ const clickTurn = (id: string): ProviderTurn => ({
 });
 const completeTurn = (id: string, summary = 'Bought something'): ProviderTurn => ({
   type: 'tool_call',
-  toolCall: { id, name: 'flowComplete', input: { summary } },
+  toolCall: { id, name: 'flowComplete', input: { outcome: 'as_expected', summary } },
 });
 
 async function withShop(run: (page: import('playwright').Page) => Promise<void>): Promise<void> {
@@ -704,7 +734,11 @@ test('the summary and title the agent gives a flow are redacted like everything 
         toolCall: {
           id: '2',
           name: 'flowComplete',
-          input: { summary: 'Placed an order as qa.tester@example.com', title: 'Order for qa.tester@example.com' },
+          input: {
+            outcome: 'as_expected',
+            summary: 'Placed an order as qa.tester@example.com',
+            title: 'Order for qa.tester@example.com',
+          },
         },
       },
       { type: 'text', text: 'done' },
@@ -1031,10 +1065,16 @@ test('a flow that is refused on one page and then shown another is not verified 
     const provider = new ScriptedProvider([
       { type: 'tool_call', toolCall: { id: '1', name: 'navigate', input: { url: 'https://example.test/orders' } } },
       { type: 'tool_call', toolCall: { id: '2', name: 'navigate', input: { url: 'https://example.test/picks' } } },
-      { type: 'tool_call', toolCall: { id: '3', name: 'flowComplete', input: { summary: 'Shown the picks' } } },
+      {
+        type: 'tool_call',
+        toolCall: { id: '3', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Shown the picks' } },
+      },
       { type: 'tool_call', toolCall: { id: '4', name: 'navigate', input: { url: 'https://example.test/picks' } } },
       { type: 'tool_call', toolCall: { id: '5', name: 'navigate', input: { url: 'https://example.test/orders' } } },
-      { type: 'tool_call', toolCall: { id: '6', name: 'flowComplete', input: { summary: 'Refused the orders' } } },
+      {
+        type: 'tool_call',
+        toolCall: { id: '6', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Refused the orders' } },
+      },
       { type: 'text', text: 'done' },
     ]);
 

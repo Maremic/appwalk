@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { listen, runCli, scriptedModel, type ScriptedStep } from './scripted-model.js';
+
+/** An application with one protected order, one it exposes, and a form whose field gets another id on every load. */
+function application() {
+  let loads = 0;
+  return createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/orders/1') {
+      res.statusCode = 403;
+      return res.end('<main><h1>Not allowed</h1><p>Access denied.</p></main>');
+    }
+    if (req.url === '/orders/2') return res.end('<main><h1>Order of Jane Roe</h1><p>12 Elm Street</p></main>');
+    loads += 1;
+    const id = `note-${(0x5f3a9c1b7 + loads * 7919).toString(36)}q7x`;
+    return res.end(
+      `<main><h1>Notes</h1><input id="${id}" placeholder="Add a note"><button onclick="document.querySelector('p').textContent = document.querySelector('input').value">Add</button><p></p></main>`,
+    );
+  });
+}
+
+async function report(persona: string, script: (base: string) => ScriptedStep[], maxSteps: number) {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-problems-'));
+  const app = application();
+  const base = `http://127.0.0.1:${await listen(app)}`;
+  const model = scriptedModel(script(base));
+  try {
+    const output = join(directory, 'out');
+    const { code, log } = await runCli(
+      [
+        ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', persona],
+        ...['--output', output, '--max-steps', String(maxSteps)],
+      ],
+      { cwd: directory, modelPort: await listen(model) },
+    );
+    const execution = join(output, readdirSync(output)[0]!);
+    return {
+      code,
+      log,
+      json: JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')),
+      html: readFileSync(join(execution, 'report.html'), 'utf8'),
+      hasTests: existsSync(join(execution, 'discovered.spec.ts')),
+    };
+  } finally {
+    app.closeAllConnections();
+    model.closeAllConnections();
+    app.close();
+    model.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+const call = (name: string, input: Record<string, unknown>): ScriptedStep => ({ type: 'tool_use', name, input });
+
+test('an application that refuses an attempt is not reported, whatever replay makes of the flow', async () => {
+  // The second navigation leaves the refusal behind, so the flow does not verify as a rejection.
+  const { json, log } = await report(
+    'iris',
+    (base) => [
+      call('navigate', { url: `${base}/orders/1` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'h1' }),
+      call('navigate', { url: `${base}/` }),
+      call('flowComplete', { summary: 'Tried another order; access was denied.', outcome: 'as_expected' }),
+    ],
+    3,
+  );
+  assert.deepEqual(json.findings, [], log);
+});
+
+test('an exposed record the agent reports and replay reproduces is a confirmed finding', async () => {
+  const { json, code, log } = await report(
+    'iris',
+    (base) => [
+      call('navigate', { url: `${base}/orders/2` }),
+      call('verifyExpectation', {
+        expectationIndex: 1,
+        assertion: 'containsText',
+        locator: 'h1',
+        value: 'Order of Jane Roe',
+      }),
+      call('flowComplete', {
+        summary: 'Opened the order of another customer.',
+        outcome: 'problem',
+        problem: 'Another customer’s order is shown.',
+      }),
+    ],
+    2,
+  );
+  assert.equal(json.findings.length, 1, log);
+  assert.equal(json.findings[0].status, 'confirmed', log);
+  assert.equal(json.findings[0].summary, 'Another customer’s order is shown.');
+  assert.equal(code, 1, log);
+});
+
+test('a problem in a completed journey is a suspicion, and a field with a new id on each load still replays', async () => {
+  const { json, html, hasTests, code, log } = await report(
+    'noah',
+    () => [
+      call('fill', { locator: 'role=textbox[name="Add a note"]', value: 'Milk' }),
+      call('click', { locator: 'role=button[name="Add"]' }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'containsText', locator: 'p', value: 'Milk' }),
+      call('flowComplete', {
+        title: 'Add a note',
+        summary: 'Added a note.',
+        outcome: 'problem',
+        problem: 'The field keeps the old text after <b>adding</b>.',
+      }),
+    ],
+    3,
+  );
+  assert.equal(json.summary.replayConfirmed, 1, log);
+  assert.equal(json.summary.confirmedFindings, 0);
+  assert.equal(json.summary.suspectedFindings, 1);
+  assert.equal(json.summary.needsReview, 1, 'a suspicion is there to be looked at, replay-confirmed or not');
+  assert.equal(code, 3, log);
+  assert.ok(hasTests, 'a suspicion does not cost the flow its test');
+  assert.match(html, /Suspected problems to check \(1\)/);
+  assert.match(html, /The field keeps the old text after &lt;b&gt;adding&lt;\/b&gt;\./);
+  assert.match(log, /1 suspected problem/);
+});

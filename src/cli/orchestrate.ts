@@ -51,6 +51,8 @@ import {
   summarizeRuntimeErrors,
   blockedRequestCount,
   hasMinimumChallengeEvidence,
+  suspectedFindings,
+  unconfirmedFindingReason,
   selectFlowsForReplay,
 } from './run-summaries.js';
 
@@ -337,6 +339,8 @@ async function exploreAndVerify(
     const confirmedFlows: ConfirmedFlow[] = [];
     const replayConfirmedIds: number[] = [];
     const findings: FlowFinding[] = [];
+    // Why replay did not confirm the problem the agent reported, by flow.
+    const unconfirmedReasons: Record<number, string> = {};
     const responseVariantAudits: ReportResponseVariantAudit[] = [];
     const replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>> = {};
     const runtimeErrorEntries: Array<{
@@ -429,38 +433,25 @@ async function exploreAndVerify(
                 lastSnapshot: replayResult.finalSnapshot,
               };
             }
-            if (findingCandidate) {
+            if (findingCandidate && flow.problem !== undefined) {
               const hasEvidence = hasMinimumChallengeEvidence(
                 expectedExpectations,
                 replayRecorder.network,
                 replayRecorder.runtimeErrors,
                 flowOrigins(flow.startUrl, replayResult.finalUrl),
               );
-              const confirmedFinding =
-                !replayResult.failedAt &&
-                replayResult.safetyBlocked === 0 &&
-                replayResult.expectationsReproduced &&
-                !replayResult.verificationPassed &&
-                hasEvidence;
-              const finding: FlowFinding = {
-                flowIndex: index,
-                status: confirmedFinding ? 'confirmed' : 'inconclusive',
-                summary: flow.finalText || 'The application did not satisfy the challenge verification condition.',
-                failure: replayResult.failedAt
-                  ? `step ${replayResult.failedAt.step}, ${replayResult.failedAt.action}: ${replayResult.failedAt.error}`
-                  : replayResult.safetyBlocked > 0
-                    ? `Replay was limited by safety policy: ${replayResult.safetyBlocked} request${replayResult.safetyBlocked === 1 ? '' : 's'} blocked.`
-                    : !replayResult.expectationsReproduced
-                      ? 'The replay did not reproduce one or more expectation signals.'
-                      : replayResult.verificationPassed
-                        ? 'The replay defended the application on the clean session.'
-                        : !hasEvidence
-                          ? 'The flow recorded no decided expectation check, and no failed request or runtime error of the application — not enough evidence to confirm either way.'
-                          : undefined,
-              };
-              findings.push(finding);
+              const unconfirmed = unconfirmedFindingReason(replayResult, hasEvidence);
+              if (unconfirmed === undefined) {
+                findings.push({ flowIndex: index, status: 'confirmed', summary: flow.problem });
+                flowLogger.warn(`Flow ${index + 1}: finding confirmed`);
+                continue;
+              }
+              unconfirmedReasons[index] = unconfirmed;
+            }
+            // Only the replay verified this flow, not its discovery, so it is no regression coverage either.
+            if (findingCandidate && replayResult.reproduced) {
               flowLogger.warn(
-                `Flow ${index + 1}: ${confirmedFinding ? 'finding confirmed' : 'finding inconclusive'}${finding.failure ? ` (${finding.failure})` : ''}`,
+                `Flow ${index + 1} not confirmed: it verified in the replay but not when it was discovered`,
               );
               continue;
             }
@@ -591,6 +582,20 @@ async function exploreAndVerify(
     } else {
       runLogger.warn('No flows were ready for replay');
     }
+
+    findings.push(
+      ...suspectedFindings(discovery.flows, {
+        settled: new Set(findings.map((finding) => finding.flowIndex)),
+        replayConfirmed: new Set(replayConfirmedIds.map((id) => id - 1)),
+        unconfirmedReasons: {
+          ...Object.fromEntries(Object.entries(replayFailures).map(([index, failure]) => [index, failure.reason])),
+          ...unconfirmedReasons,
+        },
+      }),
+    );
+    findings.sort((left, right) => left.flowIndex - right.flowIndex);
+    const suspected = findings.filter((finding) => finding.status === 'suspected').length;
+    if (suspected > 0) runLogger.warn(`${suspected} suspected problem(s) to check by hand, see the report`);
 
     const summarizedRuntimeErrors = summarizeRuntimeErrors(runtimeErrorEntries);
     const summarizedSafety = summarizeSafety(safetyEvents, redirectEvents, guardOptions.originPolicy.allowed);

@@ -37,7 +37,7 @@ export interface DiscoveryManifestFlow {
   scenarioId?: string;
   responseVariant?: ResponseVariant;
   finding?: {
-    status: 'confirmed' | 'inconclusive';
+    status: 'confirmed' | 'suspected';
     summary: string;
     failure?: string;
   };
