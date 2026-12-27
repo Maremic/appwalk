@@ -23,13 +23,7 @@ import { Redactor } from '../security/redaction.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
 import { expectedObservations, extractActions, type ReplayableStep } from '../verify/replay.js';
-import {
-  createFreshPart,
-  fillFreshNames,
-  findOwnNames,
-  withExploredNames,
-  withFreshNames,
-} from '../verify/own-names.js';
+import { renameForReplay } from '../verify/own-names.js';
 import type { CliArgs } from './args.js';
 import { appLogger, setAppLogger } from './logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
@@ -387,27 +381,19 @@ async function exploreAndVerify(
             const flowEntries = allEntries.filter((entry) => entry.flowIndex === index);
             const flowSteps = rawSteps.filter((step) => step.flowIndex === index);
             // What the flow created while it was explored is still in the application, so replay creates it under a new
-            // name. The steps are the ones that ran; the pages they saw come from their evidence.
-            const ownNames = findOwnNames(flowEntries, flow);
-            const freshPart = createFreshPart();
-            const replayedSteps = fillFreshNames(
-              withFreshNames(
-                flowSteps.map((step, position) => ({ ...step, result: flowEntries[position]?.result })),
-                ownNames,
-              ),
-              freshPart,
-            );
+            // name.
+            const renamed = renameForReplay(flowSteps, flowEntries, flow);
             // Only an unverified challenge flow that performed its defining action reaches this point
             // (see selectFlowsForReplay), so being unverified here is itself the candidate finding.
             const findingCandidate = persona?.intent === 'challenge' && !flow.verified;
-            const expectedExpectations = expectedObservations(replayedSteps);
+            const expectedExpectations = expectedObservations(renamed.steps);
             if (!replayBrowser) throw new Error('Replay browser was not initialized.');
             const replayExecution = await executeReplay({
               replayBrowser,
               flow,
               flowIndex: index,
               runId,
-              actions: extractActions(replayedSteps),
+              actions: extractActions(renamed.steps),
               expectedExpectations,
               args,
               persona,
@@ -497,7 +483,7 @@ async function exploreAndVerify(
               name: flow.finalText || 'Flow ' + (index + 1),
               title: flow.title,
               entries: flowEntries,
-              ownNames: ownNames.length > 0 ? ownNames : undefined,
+              ownNames: renamed.ownNames.length > 0 ? renamed.ownNames : undefined,
               startUrl: codegenStartUrl(index, flow.startUrl),
               responseFixtures: extractResponseFixtures(
                 flowEntries,
@@ -549,14 +535,7 @@ async function exploreAndVerify(
                 // A scenario answers with the responses captured while exploring, which hold the names used then.
                 actions: extractActions(flowSteps),
                 expectedExpectations: expectedObservations(flowSteps),
-                baselineReplayResult: {
-                  ...replayResult,
-                  finalSnapshot: withExploredNames(replayResult.finalSnapshot, ownNames, freshPart),
-                  steps: replayResult.steps.map((step) => ({
-                    ...step,
-                    snapshot: withExploredNames(step.snapshot, ownNames, freshPart),
-                  })),
-                },
+                baselineReplayResult: renamed.asExplored(replayResult),
                 responseVariantAudit,
                 args,
                 persona,

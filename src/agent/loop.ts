@@ -26,7 +26,7 @@ import { pageRequestsNote } from './page-requests.js';
 import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import { actionLabel } from './action-labels.js';
 import { buildSystemPrompt } from './system-prompt.js';
-import type { FlowOutcome, FlowResult, LoopResult, LoopStep } from './loop-types.js';
+import type { FlowResult, LoopResult, LoopStep } from './loop-types.js';
 import {
   actionBudgetCost,
   actionDescription,
@@ -34,12 +34,15 @@ import {
   remainingBudgetLine,
   aggregateExpectationResults,
   checkpointInput,
+  hasMetCheck,
   pageObservation,
   DEFAULT_CONTEXT_CHECKPOINT_ACTIONS,
   lastStepResult,
   MAX_EMPTY_FLOW_ENDINGS,
   MAX_INVALID_FLOW_COMPLETES,
+  MISSING_CHECK,
   nextFlowInput,
+  readCompletion,
 } from './loop-helpers.js';
 
 export { buildSystemPrompt } from './system-prompt.js';
@@ -146,9 +149,6 @@ export async function runAgentLoop(page: Page, provider: LlmProvider, options: A
     };
   }
 }
-
-const MISSING_CHECK =
-  'Not completed yet: this flow has no passing check of its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
 
 async function exploreFlows(
   provider: LlmProvider,
@@ -298,18 +298,7 @@ async function exploreFlows(
         continue;
       }
       invalidFlowCompletes = 0;
-      // What the agent says about a flow ends up in report titles and generated test names, and goes back to the
-      // provider as context for the next flow, so it is redacted here, once, like a plain-text ending is.
-      const finalText = redactor.text(completionInput.summary as string);
-      const title = typeof completionInput.title === 'string' ? redactor.text(completionInput.title) : undefined;
-      const outcome = completionInput.outcome as FlowOutcome;
-      // A problem named without its own description is still described by the summary.
-      const problem =
-        outcome === 'problem'
-          ? typeof completionInput.problem === 'string'
-            ? redactor.text(completionInput.problem)
-            : finalText
-          : undefined;
+      const { finalText, title, outcome, problem } = readCompletion(completionInput, redactor);
       // Verification reads state from the last *real* action, not the ending step's own fresh capture
       // below — the gap between them is a full LLM round-trip of real wall-clock time, long enough for
       // a delayed client-side redirect/effect to complete and silently erase signal (e.g. an inline
@@ -339,10 +328,7 @@ async function exploreFlows(
           finalPage: flowFinalPage.of(options.recorder?.network ?? [], options.recorder?.runtimeErrors ?? []),
         });
       let failure: { error: unknown } | undefined;
-      const lacksCheck =
-        outcome !== 'not_tested' &&
-        !verified &&
-        !actionHistory.some((step) => step.result?.expectation?.status === 'met');
+      const lacksCheck = outcome !== 'not_tested' && !verified && !hasMetCheck(actionHistory);
       // Asked once per flow: a flow that has nothing to check may be completed the same way again.
       if (lacksCheck && !askedForCheck && finalState !== undefined && actionCount < options.maxSteps) {
         askedForCheck = true;

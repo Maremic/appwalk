@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { firstHeadingName } from '../../src/codegen/aria-snapshot.js';
+import { firstHeadingName } from '../../src/browser/aria-snapshot.js';
 
 // The parser has to agree with what Playwright actually writes, not with what we assume it writes: render
 // headings that are awkward to quote, take the real accessibility snapshot, and require the exact text back.

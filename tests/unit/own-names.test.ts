@@ -5,6 +5,7 @@ import {
   createFreshPart,
   fillFreshNames,
   findOwnNames,
+  renameForReplay,
   withExploredNames,
   withFreshNames,
   type NamedStep,
@@ -115,4 +116,21 @@ test('the pages of a replay can be read with the names of the exploration', () =
 
 test('the varying part is letters only', () => {
   assert.match(createFreshPart(), /^[b-z]{5}$/);
+});
+
+test('a replay runs the steps that ran, renamed, and its pages read as the explored ones', () => {
+  const evidence = [
+    fill('Water plants'),
+    step('click', { locator: '#add' }, '- link "Water plants"', { network: [write] }),
+  ];
+  const ran = evidence.map(({ toolCall }) => ({ toolCall, flowIndex: 0 }));
+  const renamed = renameForReplay(ran, evidence, start);
+  assert.deepEqual(renamed.ownNames, ['Water plants']);
+  const typed = String(renamed.steps[0]?.toolCall?.input.value);
+  assert.match(typed, /^Water plants [b-z]{5}$/);
+  assert.equal(renamed.steps[0]?.flowIndex, 0);
+  const page = { url: URL, snapshot: `- link "${typed}"` };
+  const explored = renamed.asExplored({ finalSnapshot: page.snapshot, steps: [page] });
+  assert.equal(explored.finalSnapshot, '- link "Water plants"');
+  assert.equal(explored.steps[0]?.snapshot, '- link "Water plants"');
 });

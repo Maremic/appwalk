@@ -4,7 +4,7 @@ const FRAMEWORK_ID =
 const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/i;
 const MIN_RANDOM_LENGTH = 7;
 
-/** Whether letters alone cannot be a word or an abbreviation of a few of them: four consonants in a row, or almost no vowel. */
+/** Whether letters alone cannot be a word or an abbreviation of a few of them: five consonants in a row, or almost no vowel. */
 function unpronounceable(letters: string): boolean {
   if (letters.length < MIN_RANDOM_LENGTH) return false;
   const vowels = letters.match(/[aeiouy]/g)?.length ?? 0;
