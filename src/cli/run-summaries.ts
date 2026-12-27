@@ -176,6 +176,38 @@ export function hasMinimumChallengeEvidence(
   );
 }
 
+/** What the report says about a replay that did not reproduce its flow. */
+export function replayFailureOf(
+  replay: ReplayResult,
+  runtimeErrors: RuntimeErrorEntry[],
+): NonNullable<ReportFlow['replayFailure']> {
+  return {
+    reason: replay.failedAt
+      ? 'A recorded action could not be completed in the clean replay session.'
+      : replay.safetyBlocked > 0
+        ? 'Replay was limited by the safety policy.'
+        : !replay.expectationsReproduced
+          ? 'The replay did not reproduce the recorded expectation signals.'
+          : 'The replay did not reach the recorded verification state.',
+    cause: classifyReplayFailure(replay, runtimeErrors),
+    step: replay.failedAt?.step,
+    action: replay.failedAt?.action,
+    error: replay.failedAt?.error,
+    lastUrl: replay.finalUrl,
+    lastSnapshot: replay.finalSnapshot,
+  };
+}
+
+/** What the log says about a replay that did not reproduce its flow. */
+export function unconfirmedFlowReason(replay: ReplayResult): string {
+  if (replay.failedAt)
+    return `replay could not complete the ${replay.failedAt.action} action at step ${replay.failedAt.step}`;
+  if (!replay.expectationsReproduced) return 'expected result was not reproduced';
+  if (replay.safetyBlocked > 0)
+    return `replay was limited by safety policy (${replay.safetyBlocked} request${replay.safetyBlocked === 1 ? '' : 's'} blocked)`;
+  return 'expected final state was not reached';
+}
+
 /** Why a replay does not confirm the problem an agent reported in an unverified challenge flow, or nothing when it does. */
 export function unconfirmedFindingReason(replay: ReplayResult, hasEvidence: boolean): string | undefined {
   if (replay.failedAt) return `step ${replay.failedAt.step}, ${replay.failedAt.action}: ${replay.failedAt.error}`;
