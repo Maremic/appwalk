@@ -23,11 +23,18 @@ import { Redactor } from '../security/redaction.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
 import { expectedObservations, extractActions, type ReplayableStep } from '../verify/replay.js';
+import {
+  createFreshPart,
+  fillFreshNames,
+  findOwnNames,
+  withExploredNames,
+  withFreshNames,
+} from '../verify/own-names.js';
 import type { CliArgs } from './args.js';
 import { appLogger, setAppLogger } from './logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
-import { executeReplay } from './replay-execution.js';
+import { endsSession, executeReplay } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
 import { codegenStartUrl, fixtureBaseId, type ConfirmedFlow, type FlowFinding, type SafetyEvent } from './run-types.js';
 import {
@@ -363,6 +370,7 @@ async function exploreAndVerify(
         `Verifying ${verifiedFlows.length} of ${discovery.flows.length} discovered flow(s) by replay in a clean session`,
       );
       if (args.trace) mkdirSync(join(args.output, 'traces'), { recursive: true });
+      const signInAgain = endsSession(allEntries);
       let replayBrowser: Browser | undefined;
       const replayContexts = new Set<BrowserContext>();
       try {
@@ -378,18 +386,28 @@ async function exploreAndVerify(
             const flowLogger = runLogger.child({ flowIndex: index + 1 });
             const flowEntries = allEntries.filter((entry) => entry.flowIndex === index);
             const flowSteps = rawSteps.filter((step) => step.flowIndex === index);
-            const actions = extractActions(flowSteps);
+            // What the flow created while it was explored is still in the application, so replay creates it under a new
+            // name. The steps are the ones that ran; the pages they saw come from their evidence.
+            const ownNames = findOwnNames(flowEntries, flow);
+            const freshPart = createFreshPart();
+            const replayedSteps = fillFreshNames(
+              withFreshNames(
+                flowSteps.map((step, position) => ({ ...step, result: flowEntries[position]?.result })),
+                ownNames,
+              ),
+              freshPart,
+            );
             // Only an unverified challenge flow that performed its defining action reaches this point
             // (see selectFlowsForReplay), so being unverified here is itself the candidate finding.
             const findingCandidate = persona?.intent === 'challenge' && !flow.verified;
-            const expectedExpectations = expectedObservations(flowSteps);
+            const expectedExpectations = expectedObservations(replayedSteps);
             if (!replayBrowser) throw new Error('Replay browser was not initialized.');
             const replayExecution = await executeReplay({
               replayBrowser,
               flow,
               flowIndex: index,
               runId,
-              actions,
+              actions: extractActions(replayedSteps),
               expectedExpectations,
               args,
               persona,
@@ -398,6 +416,7 @@ async function exploreAndVerify(
               guardOptions,
               uploadInputs,
               baselineStorageState,
+              signInAgain,
               getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed),
               navigateOrLogin,
               setActiveRecorder: (nextRecorder) => {
@@ -478,6 +497,7 @@ async function exploreAndVerify(
               name: flow.finalText || 'Flow ' + (index + 1),
               title: flow.title,
               entries: flowEntries,
+              ownNames: ownNames.length > 0 ? ownNames : undefined,
               startUrl: codegenStartUrl(index, flow.startUrl),
               responseFixtures: extractResponseFixtures(
                 flowEntries,
@@ -527,9 +547,17 @@ async function exploreAndVerify(
                 flow,
                 flowIndex: index,
                 runId,
-                actions,
-                expectedExpectations,
-                baselineReplayResult: replayResult,
+                // A scenario answers with the responses captured while exploring, which hold the names used then.
+                actions: extractActions(flowSteps),
+                expectedExpectations: expectedObservations(flowSteps),
+                baselineReplayResult: {
+                  ...replayResult,
+                  finalSnapshot: withExploredNames(replayResult.finalSnapshot, ownNames, freshPart),
+                  steps: replayResult.steps.map((step) => ({
+                    ...step,
+                    snapshot: withExploredNames(step.snapshot, ownNames, freshPart),
+                  })),
+                },
                 responseVariantAudit,
                 args,
                 persona,

@@ -348,6 +348,7 @@ async function exploreFlows(
         outcome,
         problem,
         startUrl: flowStartUrl,
+        startSnapshot: flowStartSnapshot,
       });
       if (problem) options.logger?.warn(`Flow ${flows.length}: possible problem — ${problem}`);
       options.logger?.success(`Flow ${flows.length} discovered${title ? `: ${title}` : ''}`);

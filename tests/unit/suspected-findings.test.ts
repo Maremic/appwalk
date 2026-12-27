@@ -10,6 +10,7 @@ const flow = (overrides: Partial<FlowResult> = {}): FlowResult => ({
   finalText: 'Did something',
   verified: true,
   outcome: 'as_expected',
+  startSnapshot: '',
   startUrl: 'https://example.test/',
   ...overrides,
 });

@@ -5,6 +5,7 @@ import {
   arrayAt,
   enumValue,
   has,
+  issue,
   knownKeys,
   optionalBoolean,
   optionalInteger,
@@ -38,10 +39,15 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
   if (!object) return;
   knownKeys(
     object,
-    new Set(['expectationIndex', 'status', 'assertion', 'locator', 'value', 'expectedCount', 'detail']),
+    new Set(['expectationIndex', 'status', 'assertion', 'locator', 'value', 'expectedCount', 'matchedText', 'detail']),
     path,
     issues,
   );
+  if (has(object, 'matchedText')) {
+    arrayAt(object.matchedText, `${path}.matchedText`, issues)?.forEach((text, index) => {
+      if (typeof text !== 'string') issue(issues, `${path}.matchedText[${index}]`, 'must be a string');
+    });
+  }
   requiredInteger(object, 'expectationIndex', path, issues, 0);
   enumValue(object, 'status', path, new Set(['met', 'violated', 'unknown']), issues, true);
   enumValue(object, 'assertion', path, EXPECTATION_ASSERTIONS, issues, true);

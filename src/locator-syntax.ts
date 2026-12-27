@@ -34,3 +34,23 @@ export function parseTextLocator(locator: string): { method: TextLocatorMethod; 
   }
   return undefined;
 }
+
+const TEXT_FILTER = ' >> has-text=';
+
+/** The elements a locator finds that also contain the text. Written by Appwalk itself, never by the agent. */
+export function withTextFilter(locator: string, text: string): string {
+  return `${locator}${TEXT_FILTER}${JSON.stringify(text)}`;
+}
+
+/** Splits off what `withTextFilter` added. */
+export function parseTextFilter(locator: string): { locator: string; hasText?: string } {
+  const at = locator.lastIndexOf(TEXT_FILTER);
+  if (at === -1) return { locator };
+  try {
+    const hasText: unknown = JSON.parse(locator.slice(at + TEXT_FILTER.length));
+    if (typeof hasText === 'string') return { locator: locator.slice(0, at), hasText };
+  } catch {
+    // Not written by `withTextFilter`: left for Playwright to judge.
+  }
+  return { locator };
+}

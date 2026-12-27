@@ -24,6 +24,8 @@ export interface FlowResult {
   problem?: string;
   /** URL captured at the flow's starting point, which may differ from the CLI's root URL. */
   startUrl: string;
+  /** The page the flow started on. */
+  startSnapshot: string;
 }
 
 export type LoopStopReason = 'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress' | 'error' | 'cancelled';
