@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import type { Persona } from '../agent/personas.js';
+import { verificationModesFor } from '../agent/verification.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
 import type { FlowResult } from '../agent/loop.js';
@@ -155,7 +156,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     replayResult = await replay(
       replayPage,
       actions,
-      persona?.verificationMode ?? 'completion',
+      verificationModesFor(persona?.verificationMode ?? 'completion', flow.outcome),
       replayRecorder,
       input.expectedExpectations,
       undefined,

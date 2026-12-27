@@ -10,7 +10,13 @@ import { executeToolCall, TOOL_DEFINITIONS } from './tools.js';
 import { validateToolInput } from './validation.js';
 import type { TabRegistryHandle, ToolRuntime } from './tools.js';
 import type { VerificationMode } from './verification.js';
-import { FinalPageMarks, performedAnyAction, performedCoreAction, verifyFlow } from './verification.js';
+import {
+  FinalPageMarks,
+  performedAnyAction,
+  performedCoreAction,
+  verificationModesFor,
+  verifyFlow,
+} from './verification.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
@@ -141,6 +147,9 @@ export async function runAgentLoop(page: Page, provider: LlmProvider, options: A
   }
 }
 
+const MISSING_CHECK =
+  'Not completed yet: this flow has no passing check of its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
+
 async function exploreFlows(
   provider: LlmProvider,
   options: AgentLoopOptions,
@@ -210,6 +219,7 @@ async function exploreFlows(
   let flowActionStartCount = 0;
   let emptyFlowEndings = 0;
   let invalidFlowCompletes = 0;
+  let askedForCheck = false;
   // Action count when the provider conversation was last started fresh: at the start, at a checkpoint, at a new flow.
   let lastContextResetAt = 0;
   // The step is handed on as evidence, which is stored as it stands. A response whose JSON body is still being read
@@ -300,21 +310,11 @@ async function exploreFlows(
             ? redactor.text(completionInput.problem)
             : finalText
           : undefined;
-      const currentState = await toStepResult(page, redactor);
-
-      const step: LoopStep = { finalText, result: currentState };
-      if (isFlowCompleteTool && turn.type === 'tool_call') {
-        step.toolCall = { name: turn.toolCall.name, input: completionInput };
-      }
-      history.push(step);
-      await reportStep(step);
-
-      const flowHistory = history.slice(flowStartIndex);
       // Verification reads state from the last *real* action, not the ending step's own fresh capture
-      // above — the gap between them is a full LLM round-trip of real wall-clock time, long enough for
+      // below — the gap between them is a full LLM round-trip of real wall-clock time, long enough for
       // a delayed client-side redirect/effect to complete and silently erase signal (e.g. an inline
       // error message) that was genuinely present right after the action itself.
-      const actionHistory = flowHistory.slice(0, -1);
+      const actionHistory = history.slice(flowStartIndex);
       // A flow in which no action succeeded has no final state and nothing to verify — otherwise `preservation`
       // mode (Blake, Della) would pass it as "nothing changed" when really nothing was done.
       const finalState = performedAnyAction(actionHistory) ? lastStepResult(actionHistory) : undefined;
@@ -325,7 +325,7 @@ async function exploreFlows(
       const verified =
         finalState !== undefined &&
         performedCoreAction(options.persona?.coreActionTypes, actionHistory) &&
-        verifyFlow(mode, {
+        verifyFlow(verificationModesFor(mode, outcome), {
           flowStartUrl,
           flowStartSnapshot,
           finalUrl: finalState.url,
@@ -338,6 +338,39 @@ async function exploreFlows(
           expectations: actionHistory.flatMap((step) => (step.result?.expectation ? [step.result.expectation] : [])),
           finalPage: flowFinalPage.of(options.recorder?.network ?? [], options.recorder?.runtimeErrors ?? []),
         });
+      let failure: { error: unknown } | undefined;
+      const lacksCheck =
+        outcome !== 'not_tested' &&
+        !verified &&
+        !actionHistory.some((step) => step.result?.expectation?.status === 'met');
+      // Asked once per flow: a flow that has nothing to check may be completed the same way again.
+      if (lacksCheck && !askedForCheck && finalState !== undefined && actionCount < options.maxSteps) {
+        askedForCheck = true;
+        options.logger?.debug('flow.check_requested', 'Agent completed a flow without a check of its outcome', {
+          flowIndex,
+        });
+        try {
+          const next = await provider.continue(
+            { toolCallId: turn.toolCall.id, toolName: turn.toolCall.name, result: MISSING_CHECK },
+            { signal: options.signal },
+          );
+          // Text instead of a check ends nothing: the flow is completed the way the agent already said.
+          if (next.type === 'tool_call') turn = next;
+          continue;
+        } catch (error) {
+          // The flow itself is complete, so it is kept before the failure ends the exploration.
+          failure = { error };
+        }
+      }
+      askedForCheck = false;
+      const currentState = await toStepResult(page, redactor);
+
+      const step: LoopStep = { finalText, result: currentState };
+      if (isFlowCompleteTool && turn.type === 'tool_call') {
+        step.toolCall = { name: turn.toolCall.name, input: completionInput };
+      }
+      history.push(step);
+      await reportStep(step);
 
       flows.push({
         startIndex: flowStartIndex,
@@ -350,6 +383,7 @@ async function exploreFlows(
         startUrl: flowStartUrl,
         startSnapshot: flowStartSnapshot,
       });
+      if (failure) throw failure.error;
       if (problem) options.logger?.warn(`Flow ${flows.length}: possible problem — ${problem}`);
       options.logger?.success(`Flow ${flows.length} discovered${title ? `: ${title}` : ''}`);
       options.logger?.debug('flow.completed', 'Agent completed a flow', {
