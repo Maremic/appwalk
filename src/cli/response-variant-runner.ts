@@ -1,3 +1,4 @@
+import { verificationModesFor } from '../agent/verification.js';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import type { ToolCall } from '../providers/provider.js';
 import type { FlowResult } from '../agent/loop.js';
@@ -258,7 +259,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       const variantResult = await replay(
         variantPage,
         actions,
-        persona?.verificationMode ?? 'completion',
+        verificationModesFor(persona?.verificationMode ?? 'completion', flow.outcome),
         variantRecorder,
         expectedExpectations,
         variant.expectation,

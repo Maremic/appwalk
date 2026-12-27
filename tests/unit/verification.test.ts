@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { FlowOutcome } from '../../src/agent/loop-types.js';
 import type { ExpectationObservation } from '../../src/types.js';
 import {
   performedAnyAction,
   performedCoreAction,
+  verificationModesFor,
   verifyFlow,
   type VerificationContext,
+  type VerificationMode,
 } from '../../src/agent/verification.js';
 
 /** Unless a test says otherwise, the flow stays on one page, so that page's records are the whole flow's. */
@@ -770,4 +773,34 @@ test('a duplicate created by clicks alone is still an attempt of the duplicator 
   // Add to cart, open the cart, place the order: many applications create a record without any typed input.
   assert.equal(performedCoreAction(PERSONAS.dana!.coreActionTypes, [step('click'), step('click')]), true);
   assert.equal(performedCoreAction(PERSONAS.dana!.coreActionTypes, [step('navigate'), step('scroll')]), false);
+});
+
+test('a flow the agent judged as expected is verified by a check of something new, whatever its words', () => {
+  const start = '- heading "Tasks"\n- link "Buy paint"';
+  const verify = (outcome: FlowOutcome, expectation: Partial<ExpectationObservation>, mode: VerificationMode) =>
+    verifyFlow(
+      verificationModesFor(mode, outcome),
+      context({
+        flowStartSnapshot: start,
+        expectations: [
+          {
+            expectationIndex: 1,
+            status: 'met',
+            assertion: 'containsText',
+            locator: '#toast',
+            detail: '',
+            ...expectation,
+          },
+        ],
+      }),
+    );
+  const moved = { value: 'Úkol byl přesunut do koše.' };
+  assert.equal(verify('as_expected', moved, 'removal'), true);
+  assert.equal(verify('as_expected', { assertion: 'visible', matchedText: ['Doing'] }, 'consistency'), true);
+  assert.equal(verify('problem', moved, 'removal'), false, 'the agent saw a problem');
+  assert.equal(verify('not_tested', moved, 'removal'), false, 'the agent tested nothing');
+  assert.equal(verify('as_expected', { value: 'Buy paint' }, 'removal'), false, 'it was there from the start');
+  assert.equal(verify('as_expected', { ...moved, status: 'violated' }, 'removal'), false, 'the check did not hold');
+  assert.equal(verify('as_expected', moved, 'recovery'), false, 'no failure happened to recover from');
+  assert.deepEqual(verificationModesFor('preservation', 'as_expected'), ['preservation']);
 });
