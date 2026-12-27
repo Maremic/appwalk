@@ -1,10 +1,20 @@
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
 import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
+import type { FlowOutcome } from './loop-types.js';
 import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
 
 export type VerificationMode =
-  'completion' | 'rejection' | 'preservation' | 'stability' | 'recovery' | 'consistency' | 'visual' | 'removal';
+  | 'completion'
+  | 'rejection'
+  | 'preservation'
+  | 'stability'
+  | 'recovery'
+  | 'consistency'
+  | 'visual'
+  | 'removal'
+  /** Never a persona's own: added by `verificationModesFor`. */
+  | 'checked';
 
 export interface VerificationContext {
   flowStartUrl: string;
@@ -286,6 +296,34 @@ function looksLikeCompletion(ctx: VerificationContext): boolean {
   return hasExplicitMetExpectation(ctx) || reachedSuccessSignal(ctx) || (ctx.completedDownloads ?? 0) > 0;
 }
 
+/** Whether a met check shows something the flow brought about: what it read was not on the page the flow started on. */
+function showsSomethingNew(expectation: ExpectationObservation, ctx: VerificationContext): boolean {
+  if (expectation.status !== 'met') return false;
+  const { assertion, locator, value, expectedCount, matchedText } = expectation;
+  if (assertion === 'urlContains' || assertion === 'urlEquals') return !ctx.flowStartUrl.includes(value ?? '');
+  // The tool reports an element as gone only when the flow saw it before.
+  if (assertion === 'hidden' || (assertion === 'count' && expectedCount === 0)) return true;
+  const read = value ? [value] : (matchedText ?? []).flatMap((text) => text.split('\n'));
+  const texts = read.map((text) => text.trim()).filter(Boolean);
+  if (texts.length === 0) texts.push(/"([^"]+)"/.exec(locator ?? '')?.[1] ?? '');
+  return texts.some((text) => text !== '' && !ctx.flowStartSnapshot.includes(text));
+}
+
+/**
+ * The modes a completed flow is verified by, in discovery and in replay alike. A persona's mode recognizes its outcome
+ * by the words of the page ("removed", "denied"), which no list of words can do for every application and language. So
+ * when the agent judged that the application behaved as it should, a check it recorded of something new counts too.
+ * Not for the two modes that must not take the agent's word: that nothing was committed, and that a failure happened.
+ */
+export function verificationModesFor(
+  mode: VerificationMode | VerificationMode[],
+  outcome: FlowOutcome,
+): VerificationMode[] {
+  const modes = Array.isArray(mode) ? mode : [mode];
+  const takesNoWord = modes.some((candidate) => candidate === 'preservation' || candidate === 'recovery');
+  return outcome === 'as_expected' && !takesNoWord ? [...modes, 'checked'] : modes;
+}
+
 /** Consistency uses explicit value/state assertions; visual uses those assertions or a new,
  * objective layout signal. Neither mode claims to perform generic business-value or pixel diffing. */
 function verifySingle(mode: VerificationMode, ctx: VerificationContext): boolean {
@@ -304,6 +342,8 @@ function verifySingle(mode: VerificationMode, ctx: VerificationContext): boolean
       return looksLikeCompletion(ctx);
     case 'consistency':
       return hasExplicitConsistencyExpectation(ctx);
+    case 'checked':
+      return ctx.expectations?.some((expectation) => showsSomethingNew(expectation, ctx)) ?? false;
     case 'visual':
       return hasExplicitMetExpectation(ctx) || hasNewVisualSignal(ctx);
     default:

@@ -120,9 +120,17 @@ test('cancelling during replay stops before the remaining flows and generates no
   });
   const script = [
     { type: 'tool_use', name: 'click', input: { locator: 'button' } },
-    { type: 'tool_use', name: 'flowComplete', input: { title: 'Buy first', summary: 'Bought the first item' } },
+    {
+      type: 'tool_use',
+      name: 'flowComplete',
+      input: { outcome: 'as_expected', title: 'Buy first', summary: 'Bought the first item' },
+    },
     { type: 'tool_use', name: 'click', input: { locator: 'button' } },
-    { type: 'tool_use', name: 'flowComplete', input: { title: 'Buy second', summary: 'Bought the second item' } },
+    {
+      type: 'tool_use',
+      name: 'flowComplete',
+      input: { outcome: 'as_expected', title: 'Buy second', summary: 'Bought the second item' },
+    },
   ];
   let answered = 0;
   const model = createServer((req, res) => {
@@ -221,7 +229,11 @@ test('cancelling while response scenarios are being planned stops the planner an
   });
   const script = [
     { type: 'tool_use', name: 'click', input: { locator: 'button' } },
-    { type: 'tool_use', name: 'flowComplete', input: { title: 'Buy', summary: 'Bought the item' } },
+    {
+      type: 'tool_use',
+      name: 'flowComplete',
+      input: { outcome: 'as_expected', title: 'Buy', summary: 'Bought the item' },
+    },
   ];
   let answered = 0;
   let plannerAsked!: () => void;

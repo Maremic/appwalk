@@ -1,4 +1,4 @@
-import { parseTextLocator } from '../locator-syntax.js';
+import { parseTextFilter, parseTextLocator } from '../locator-syntax.js';
 
 const ROLE_PATTERN = /^role=([a-z]+)\[name="([^"]*)"\](?:\s*>>\s*nth=(\d+))?$/i;
 const TEXT_EXACT_PATTERN = /^text="([^"]*)"$/;
@@ -34,6 +34,10 @@ function assertValidRegExp(pattern: string, flags: string): void {
 
 /** Turns one of our internal Playwright locator strings into readable generated-test source. */
 export function toLocatorExpression(locator: string): string {
+  const filter = parseTextFilter(locator);
+  if (filter.hasText !== undefined) {
+    return `${toLocatorExpression(filter.locator)}.filter({ hasText: '${escapeJsString(filter.hasText)}' })`;
+  }
   const frameSeparator = locator.indexOf(' >> ');
   if (locator.startsWith('frame=') && frameSeparator > 'frame='.length) {
     const frameSelector = locator.slice('frame='.length, frameSeparator);

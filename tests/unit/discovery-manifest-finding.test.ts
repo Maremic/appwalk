@@ -12,9 +12,9 @@ test('a manifest whose flow carries a finding is read back by generate', () => {
   try {
     const batch = exploredBatch(directory, { runs: 1 });
     writeFileSync(join(directory, 'evidence.jsonl'), '');
-    batch.runs[0]!.findings = [{ flowIndex: 0, status: 'confirmed', summary: 'The listing was reachable.' }];
+    batch.runs[0]!.findings = [{ flowIndex: 0, status: 'suspected', summary: 'The listing was reachable.' }];
     const manifest = loadManifest(writeDiscoveryArtifacts(batch));
-    assert.deepEqual(manifest.flows[0]!.finding, { status: 'confirmed', summary: 'The listing was reachable.' });
+    assert.deepEqual(manifest.flows[0]!.finding, { status: 'suspected', summary: 'The listing was reachable.' });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

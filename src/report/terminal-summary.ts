@@ -60,11 +60,11 @@ export function renderExecutionSummary(
     { label: 'flows found', value: String(summary.flowsFound) },
     { label: 'replay-confirmed', value: String(summary.replayConfirmed) },
     ...(summary.generatedTests > 0 ? [{ label: 'tests generated', value: String(summary.generatedTests) }] : []),
-    ...(summary.confirmedFindings + summary.inconclusiveFindings > 0
+    ...(summary.confirmedFindings + summary.suspectedFindings > 0
       ? [
           {
             label: 'findings',
-            value: `${summary.confirmedFindings} confirmed, ${summary.inconclusiveFindings} inconclusive`,
+            value: `${summary.confirmedFindings} confirmed, ${summary.suspectedFindings} suspected`,
           },
         ]
       : []),

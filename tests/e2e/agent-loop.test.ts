@@ -34,12 +34,15 @@ class TextOnlyProvider implements LlmProvider {
 /** Plays back a fixed sequence of turns, ignoring whatever the loop passes in — for tests that need
  * exact, predetermined tool calls rather than a text-generation model's actual reasoning. */
 class ScriptedProvider implements LlmProvider {
+  private last?: ProviderTurn;
   constructor(private readonly turns: ProviderTurn[]) {}
   async start(): Promise<ProviderTurn> {
-    return this.turns.shift()!;
+    return (this.last = this.turns.shift()!);
   }
-  async continue(): Promise<ProviderTurn> {
-    return this.turns.shift()!;
+  async continue(result: ToolResult): Promise<ProviderTurn> {
+    // Asked for a check of the outcome, it insists that there is nothing to check.
+    if (this.last && result.result.startsWith('Not completed yet')) return this.last;
+    return (this.last = this.turns.shift()!);
   }
 }
 
@@ -93,7 +96,10 @@ test('charges every burst repetition against the agent action budget', async () 
         type: 'tool_call',
         toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#target', count: 3 } },
       },
-      { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'Rapid submit' } } },
+      {
+        type: 'tool_call',
+        toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Rapid submit' } },
+      },
     ]);
 
     const result = await runAgentLoop(page, provider, { maxSteps: 3 });
@@ -138,7 +144,11 @@ test('a popup discovered mid-flow is reachable via switchTab inside the real age
       { type: 'tool_call', toolCall: { id: '2', name: 'switchTab', input: { tabId: 'tab-1' } } },
       {
         type: 'tool_call',
-        toolCall: { id: '3', name: 'flowComplete', input: { summary: 'Reached the popup via switchTab.' } },
+        toolCall: {
+          id: '3',
+          name: 'flowComplete',
+          input: { outcome: 'as_expected', summary: 'Reached the popup via switchTab.' },
+        },
       },
     ]);
 
@@ -359,14 +369,25 @@ test('a Lena flow that only arms latency and ends is not verified, one that comp
       },
       {
         type: 'tool_call',
-        toolCall: { id: '2', name: 'flowComplete', input: { summary: 'Armed latency and stopped' } },
+        toolCall: {
+          id: '2',
+          name: 'flowComplete',
+          input: { outcome: 'as_expected', summary: 'Armed latency and stopped' },
+        },
       },
       {
         type: 'tool_call',
         toolCall: { id: '3', name: 'simulateLatency', input: { urlPattern: '**/order-complete', delayMs: 0 } },
       },
       { type: 'tool_call', toolCall: { id: '4', name: 'click', input: { locator: 'role=link[name="Order"]' } } },
-      { type: 'tool_call', toolCall: { id: '5', name: 'flowComplete', input: { summary: 'Ordered under latency' } } },
+      {
+        type: 'tool_call',
+        toolCall: {
+          id: '5',
+          name: 'flowComplete',
+          input: { outcome: 'as_expected', summary: 'Ordered under latency' },
+        },
+      },
       { type: 'text', text: 'done' },
     ]);
 
@@ -439,7 +460,10 @@ test('a flow whose defining action failed or did nothing is not verified, one th
           type: 'tool_call',
           toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#missing', count: 3 } },
         },
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
       ],
       maxSteps: 6,
       verified: false,
@@ -452,7 +476,10 @@ test('a flow whose defining action failed or did nothing is not verified, one th
           type: 'tool_call',
           toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#buy', count: 20 } },
         },
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
       ],
       maxSteps: 3,
       verified: false,
@@ -465,7 +492,10 @@ test('a flow whose defining action failed or did nothing is not verified, one th
           type: 'tool_call',
           toolCall: { id: '1', name: 'burst', input: { action: 'click', locator: '#buy', count: 3 } },
         },
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
       ],
       maxSteps: 6,
       verified: true,
@@ -519,7 +549,10 @@ test('a flow is verified as preserved only when an action succeeded and a check 
         ...(check
           ? [{ type: 'tool_call' as const, toolCall: { id: '1b', name: 'verifyExpectation', input: keepStillThere } }]
           : []),
-        { type: 'tool_call', toolCall: { id: '2', name: 'flowComplete', input: { summary: 'x' } } },
+        {
+          type: 'tool_call',
+          toolCall: { id: '2', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'x' } },
+        },
         { type: 'text', text: 'done' },
       ]);
 
@@ -536,18 +569,22 @@ test('a flow is verified as preserved only when an action succeeded and a check 
 // The provider is the least reliable part of a run, and a failure can land after flows were already
 // completed. Those flows are valid results; the error ends the exploration, it does not erase it.
 class FailingProvider implements LlmProvider {
+  private last?: ProviderTurn;
   constructor(private readonly turns: Array<ProviderTurn | Error | string>) {}
   async start(): Promise<ProviderTurn> {
     return this.next();
   }
-  async continue(): Promise<ProviderTurn> {
+  async continue(result: ToolResult): Promise<ProviderTurn> {
+    // Asked for a check of the outcome, it insists that there is nothing to check, unless it is about to fail.
+    const fails = this.turns[0] instanceof Error || typeof this.turns[0] === 'string';
+    if (this.last && !fails && result.result.startsWith('Not completed yet')) return this.last;
     return this.next();
   }
   private next(): ProviderTurn {
     const turn = this.turns.shift()!;
     if (turn instanceof Error) throw turn;
     if (typeof turn === 'string') throw turn;
-    return turn;
+    return (this.last = turn);
   }
 }
 
@@ -557,7 +594,7 @@ const clickTurn = (id: string): ProviderTurn => ({
 });
 const completeTurn = (id: string, summary = 'Bought something'): ProviderTurn => ({
   type: 'tool_call',
-  toolCall: { id, name: 'flowComplete', input: { summary } },
+  toolCall: { id, name: 'flowComplete', input: { outcome: 'as_expected', summary } },
 });
 
 async function withShop(run: (page: import('playwright').Page) => Promise<void>): Promise<void> {
@@ -704,7 +741,11 @@ test('the summary and title the agent gives a flow are redacted like everything 
         toolCall: {
           id: '2',
           name: 'flowComplete',
-          input: { summary: 'Placed an order as qa.tester@example.com', title: 'Order for qa.tester@example.com' },
+          input: {
+            outcome: 'as_expected',
+            summary: 'Placed an order as qa.tester@example.com',
+            title: 'Order for qa.tester@example.com',
+          },
         },
       },
       { type: 'text', text: 'done' },
@@ -1031,10 +1072,16 @@ test('a flow that is refused on one page and then shown another is not verified 
     const provider = new ScriptedProvider([
       { type: 'tool_call', toolCall: { id: '1', name: 'navigate', input: { url: 'https://example.test/orders' } } },
       { type: 'tool_call', toolCall: { id: '2', name: 'navigate', input: { url: 'https://example.test/picks' } } },
-      { type: 'tool_call', toolCall: { id: '3', name: 'flowComplete', input: { summary: 'Shown the picks' } } },
+      {
+        type: 'tool_call',
+        toolCall: { id: '3', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Shown the picks' } },
+      },
       { type: 'tool_call', toolCall: { id: '4', name: 'navigate', input: { url: 'https://example.test/picks' } } },
       { type: 'tool_call', toolCall: { id: '5', name: 'navigate', input: { url: 'https://example.test/orders' } } },
-      { type: 'tool_call', toolCall: { id: '6', name: 'flowComplete', input: { summary: 'Refused the orders' } } },
+      {
+        type: 'tool_call',
+        toolCall: { id: '6', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Refused the orders' } },
+      },
       { type: 'text', text: 'done' },
     ]);
 
@@ -1113,4 +1160,54 @@ test('every action result tells the agent how much of its budget is left, and th
     assert.match(results[1]!, /Remaining loop budget: 1 steps\.$/);
     assert.match(results[2]!, /Remaining loop budget: 0 steps\. That was the last action: call `flowComplete` now/);
   });
+});
+
+test('a flow completed without a check of its outcome is sent back once, and verified once it has one', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const turn = (name: string, input: Record<string, unknown>): ProviderTurn => ({
+    type: 'tool_call',
+    toolCall: { id: name, name, input },
+  });
+  const complete = turn('flowComplete', { outcome: 'as_expected', summary: 'Removed the item.' });
+  const remove = turn('click', { locator: '#remove' });
+  const check = turn('verifyExpectation', {
+    expectationIndex: 1,
+    assertion: 'containsText',
+    locator: '#toast',
+    value: 'Položka je v koši',
+  });
+  const run = async (turns: ProviderTurn[], maxSteps: number) => {
+    const page = await browser.newPage();
+    await page.setContent(
+      `<button id="remove" onclick="document.querySelector('#toast').textContent = 'Položka je v koši'">X</button><p id="toast"></p>`,
+    );
+    const answers: string[] = [];
+    const provider: LlmProvider = {
+      start: async () => turns.shift() ?? { type: 'text', text: 'Done.' },
+      continue: async (result) => {
+        answers.push(result.result);
+        return turns.shift() ?? { type: 'text', text: 'Done.' };
+      },
+    };
+    const { flows } = await runAgentLoop(page, provider, { maxSteps, persona: PERSONAS.casey });
+    return { flows, asked: answers.filter((answer) => answer.startsWith('Not completed yet')).length };
+  };
+  try {
+    const checked = await run([remove, complete, check, complete], 2);
+    assert.equal(checked.asked, 1);
+    assert.deepEqual(
+      checked.flows.map((flow) => flow.verified),
+      [true],
+    );
+
+    const insisted = await run([remove, complete, complete], 3);
+    assert.equal(insisted.asked, 1, 'asked once, then taken as it is');
+    assert.equal(insisted.flows[0]?.verified, false);
+
+    const noBudget = await run([remove, complete], 1);
+    assert.equal(noBudget.asked, 0, 'there is no action left to check with');
+    assert.equal(noBudget.flows.length, 1);
+  } finally {
+    await browser.close();
+  }
 });

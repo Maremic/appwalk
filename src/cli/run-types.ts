@@ -5,7 +5,7 @@ import type { RuntimeErrorEntry } from '../evidence/recorder.js';
 
 export interface FlowFinding {
   flowIndex: number;
-  status: 'confirmed' | 'inconclusive';
+  status: 'confirmed' | 'suspected';
   summary: string;
   failure?: string;
 }

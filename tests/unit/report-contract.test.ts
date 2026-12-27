@@ -779,6 +779,13 @@ test('the stamp in report.html and the terminal summary say what the exit code s
       label: /^1 finding confirmed$/,
     },
     {
+      name: 'a suspected problem',
+      overrides: { runs: [{ ...clean, findings: [{ ...finding, status: 'suspected' as const }] }] },
+      exitCode: 3,
+      tone: 'warning',
+      label: /^inconclusive — 1 suspected problem to check$/,
+    },
+    {
       name: 'a failed run',
       overrides: { runs: [{ ...clean, error: 'boom' }] },
       exitCode: 2,
@@ -816,7 +823,7 @@ test('report.html shows what the documentation promises for a flow that needs re
       lastUrl: 'https://example.test/cart-LASTURL',
       lastSnapshot: 'SNAPSHOT <b>TEXT</b>',
     },
-    finding: { status: 'inconclusive' as const, summary: 'FINDINGSUMMARY' },
+    finding: { status: 'suspected' as const, summary: 'FINDINGSUMMARY' },
   };
   const run = {
     ...base!,
@@ -847,7 +854,14 @@ test('report.html shows what the documentation promises for a flow that needs re
     ],
     flows: [flow],
     findings: [
-      { id: 'f', runId: 'run-1', runName: 'Noah baseline', flowIndex: 0, status: 'inconclusive' as const, summary: '' },
+      {
+        id: 'f',
+        runId: 'run-1',
+        runName: 'Noah baseline',
+        flowIndex: 0,
+        status: 'suspected' as const,
+        summary: 'LISTED',
+      },
     ],
   };
   const html = renderHtmlReport(buildExecutionReport(reportInput({ runs: [run] })));
@@ -857,7 +871,8 @@ test('report.html shows what the documentation promises for a flow that needs re
     ['the error', /locator not found/],
     ['the last URL', /https:\/\/example\.test\/cart-LASTURL/],
     ['the last page state, escaped, folded away', /<details>[^]*SNAPSHOT &lt;b&gt;TEXT&lt;\/b&gt;[^]*<\/details>/],
-    ['the summary of an inconclusive finding', /Finding · inconclusive[^]*FINDINGSUMMARY/],
+    ['the summary of a suspected problem', /Finding · suspected[^]*FINDINGSUMMARY/],
+    ['the suspicion at the top, linked to its flow', /href="#run-1-flow-1"[^]*LISTED[^]*id="run-1-flow-1"/],
     ['that discovery verified the flow', /discovery verified/],
     ['why the run stopped', /action budget used up/],
     ['an exploration runtime error, labelled safety-related', /safety-related[^]*EXPLORATIONERR/],

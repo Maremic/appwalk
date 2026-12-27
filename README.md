@@ -27,7 +27,7 @@ scope + persona + expectation
  report + verified Playwright tests
 ```
 
-The important distinction is verification: an interesting action sequence is not enough. A flow becomes a generated test only after deterministic replay confirms it. Challenge personas can also produce findings when a replay-confirmed boundary check succeeds unexpectedly.
+The important distinction is verification: an interesting action sequence is not enough. A flow becomes a generated test only after deterministic replay confirms it. Problems a persona notices are listed in the report as suspicions to check. Challenge personas can also produce confirmed findings when a replay-confirmed boundary check succeeds unexpectedly.
 
 ## Quick start
 

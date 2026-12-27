@@ -176,6 +176,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'startIndex',
         'endIndex',
         'startUrl',
+        'ownNames',
         'responseFixtures',
         'origin',
         'sourceFlowId',
@@ -205,6 +206,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     enumValue(item, 'origin', flowPath, new Set(['discovered', 'derived']), issues);
     optionalInteger(item, 'sourceFlowId', flowPath, issues, 1);
     optionalString(item, 'scenarioId', flowPath, issues);
+    if (has(item, 'ownNames')) validateStringArray(item.ownNames, `${flowPath}.ownNames`, issues);
     if (has(item, 'responseFixtures')) {
       const fixtures = arrayAt(item.responseFixtures, `${flowPath}.responseFixtures`, issues);
       fixtures?.forEach((fixture, fixtureIndex) =>
@@ -217,7 +219,15 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
       const finding = recordAt(item.finding, `${flowPath}.finding`, issues);
       if (finding) {
         knownKeys(finding, new Set(['status', 'summary', 'failure']), `${flowPath}.finding`, issues);
-        enumValue(finding, 'status', `${flowPath}.finding`, new Set(['confirmed', 'inconclusive']), issues, true);
+        // `inconclusive` was written up to 0.4.0; nothing reads the status, so an older bundle still generates.
+        enumValue(
+          finding,
+          'status',
+          `${flowPath}.finding`,
+          new Set(['confirmed', 'suspected', 'inconclusive']),
+          issues,
+          true,
+        );
         requiredString(finding, 'summary', `${flowPath}.finding`, issues);
         optionalString(finding, 'failure', `${flowPath}.finding`, issues);
       }

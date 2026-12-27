@@ -1,7 +1,8 @@
 import { isValidBurstCount } from '../limits.js';
 import { isPointerInterceptionError } from '../browser/actions.js';
 import type { ExpectationObservation } from '../types.js';
-import type { ExpectationResult, FlowResult, LoopStep } from './loop-types.js';
+import type { ExpectationResult, FlowOutcome, FlowResult, LoopStep } from './loop-types.js';
+import type { Redactor } from '../security/redaction.js';
 import type { StepResult } from '../types.js';
 import { actionLabel } from './action-labels.js';
 import { pageContent } from './page-content.js';
@@ -20,6 +21,31 @@ export const MAX_EMPTY_FLOW_ENDINGS = 3;
 /** Consecutive invalid `flowComplete` calls tolerated before the run ends. They cost no action budget, so this is
  * the only bound on a model that keeps sending one. */
 export const MAX_INVALID_FLOW_COMPLETES = 3;
+
+/** The answer to a `flowComplete` that no check of the flow supports. */
+export const MISSING_CHECK =
+  'Not completed yet: this flow has no passing check of its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
+
+/**
+ * What the agent says about the flow it completed. It ends up in report titles and generated test names, and goes back
+ * to the provider as context for the next flow, so it is redacted here, once, like a plain-text ending is.
+ */
+export function readCompletion(
+  input: Record<string, unknown>,
+  redactor: Redactor,
+): Pick<FlowResult, 'finalText' | 'title' | 'outcome' | 'problem'> {
+  const finalText = redactor.text(input.summary as string);
+  const title = typeof input.title === 'string' ? redactor.text(input.title) : undefined;
+  const outcome = input.outcome as FlowOutcome;
+  if (outcome !== 'problem') return { finalText, title, outcome, problem: undefined };
+  // A problem named without its own description is still described by the summary.
+  const problem = typeof input.problem === 'string' ? redactor.text(input.problem) : finalText;
+  return { finalText, title, outcome, problem };
+}
+
+export function hasMetCheck(steps: readonly LoopStep[]): boolean {
+  return steps.some((step) => step.result?.expectation?.status === 'met');
+}
 
 export function actionFailureReason(error: string): string {
   // The first line is Playwright's message; the call log under it also lists request and response headers, whose

@@ -1,5 +1,5 @@
 import { describeOutcome, type ExecutionReport } from './contract.js';
-import { escapeHtml, formatDate, formatDuration, metaRow } from './html-report-format.js';
+import { escapeHtml, formatDate, formatDuration, metaRow, summarizeReason } from './html-report-format.js';
 import { renderCase, renderRunDetail } from './html-report-persona-view.js';
 import { renderCoverageView } from './html-report-coverage-view.js';
 import { REPORT_CSS } from './html-report-css.js';
@@ -19,6 +19,31 @@ function renderIssues(report: ExecutionReport): string {
       return `<div class="note ${issue.severity === 'error' ? 'critical' : 'warning'}"><span class="eyebrow">${escapeHtml(where)}</span><span>${escapeHtml(issue.message)}</span></div>`;
     })
     .join('\n  ');
+}
+
+/** Every reported problem in one place, confirmed ones first, each linked to the flow that shows how it was reached. */
+function renderFindings(report: ExecutionReport): string {
+  const group = (status: 'confirmed' | 'suspected', heading: string, note: string): string => {
+    const findings = report.findings.filter((finding) => finding.status === status);
+    if (findings.length === 0) return '';
+    const items = findings.map((finding) => {
+      const runIndex = report.runs.findIndex((run) => run.id === finding.runId);
+      const run = report.runs[runIndex];
+      const flowId = `${finding.runId}-flow-${finding.flowIndex + 1}`;
+      const title = run?.flows.find((flow) => flow.id === flowId)?.title ?? `Flow ${finding.flowIndex + 1}`;
+      return `<li><a href="#${escapeHtml(flowId)}" data-open-case="run-${runIndex}">${escapeHtml(title)}</a> <span class="chip muted">${escapeHtml(run?.persona ?? finding.runName)}</span><div>${escapeHtml(summarizeReason(finding.summary))}</div></li>`;
+    });
+    return `<div class="finding-group ${status}"><h2>${heading} (${findings.length})</h2><p>${note}</p><ul>${items.join('')}</ul></div>`;
+  };
+  const groups = [
+    group('confirmed', 'Confirmed findings', 'The agent reported a problem and replay reproduced the evidence for it.'),
+    group(
+      'suspected',
+      'Suspected problems to check',
+      'The agent described a problem that replay did not confirm. Check each one by hand; it may not be a bug.',
+    ),
+  ].join('');
+  return groups ? `<section class="findings" aria-label="Findings">${groups}</section>` : '';
 }
 
 export function renderHtmlReport(report: ExecutionReport): string {
@@ -60,10 +85,13 @@ ${REPORT_CSS}
     <div class="stat"><div class="n mono">${report.summary.replayConfirmed}</div><div class="l">replay-confirmed</div></div>
     <div class="stat"><div class="n mono">${report.summary.generatedTests}</div><div class="l">tests generated</div></div>
     <div class="stat"><div class="n mono">${report.summary.confirmedFindings}</div><div class="l">findings confirmed</div></div>
+    <div class="stat"><div class="n mono">${report.summary.suspectedFindings}</div><div class="l">suspected problems</div></div>
     <div class="stat"><div class="n mono">${report.summary.needsReview}</div><div class="l">needs review</div></div>
   </div>
 
   ${renderIssues(report)}
+
+  ${renderFindings(report)}
 
   <nav class="top-tabs" role="tablist" aria-label="Report views">
     <button class="top-tab" data-view="view-coverage" aria-current="true">Coverage</button>
@@ -92,6 +120,12 @@ ${REPORT_CSS}
       tab.setAttribute('aria-current','true');
       document.getElementById('view-coverage').hidden = tab.dataset.view !== 'view-coverage';
       document.getElementById('view-personas').hidden = tab.dataset.view !== 'view-personas';
+    });
+  });
+  document.querySelectorAll('[data-open-case]').forEach(function(link){
+    link.addEventListener('click', function(){
+      document.querySelector('[data-view="view-personas"]').click();
+      document.querySelector('[data-case="' + link.dataset.openCase + '"]').click();
     });
   });
   document.querySelectorAll('.case').forEach(function(btn){

@@ -8,11 +8,12 @@ import { actionLabel } from '../agent/action-labels.js';
 import { escapeHtml, summarizeReason, metaRow, expectationTone } from './html-report-format.js';
 
 /** One consistent label for "we don't yet know if this works" — whether the cause is an
- * inconclusive challenge finding, a replay that couldn't reproduce the flow, or a flow the agent
+ * replay that couldn't reproduce the flow, or a flow the agent
  * itself never considered verified. The specific reason still shows in the note underneath;
  * this chip only answers the one question a reader scans the board for. */
 export function flowStatusChip(flow: ReportFlow): { tone: string; label: string } {
   if (flow.finding?.status === 'confirmed') return { tone: 'critical', label: 'finding confirmed' };
+  if (flow.finding?.status === 'suspected') return { tone: 'warning', label: 'suspected problem' };
   if (flow.replayConfirmed) return { tone: 'success', label: 'replay confirmed' };
   return { tone: 'warning', label: 'needs review' };
 }
@@ -123,7 +124,7 @@ function renderReplayFailure(failure: NonNullable<ReportFlow['replayFailure']>):
   return `<div class="note warning"><span class="eyebrow">Replay</span><span>${escapeHtml(summarizeReason(failure.reason))}</span>${where.length > 0 ? metaRow(where) : ''}${error}${lastUrl}${lastPage}</div>`;
 }
 
-/** A finding is shown with its summary whether or not it carries a failure message: an inconclusive one often has none. */
+/** A finding is shown with its summary whether or not it carries a failure message: a confirmed one has none. */
 function renderFinding(finding: NonNullable<ReportFlow['finding']>): string {
   const tone = finding.status === 'confirmed' ? 'critical' : 'warning';
   const summary = finding.summary ? `<span>${escapeHtml(summarizeReason(finding.summary))}</span>` : '';
@@ -161,7 +162,7 @@ export function renderFlow(flow: ReportFlow, children: ReportFlow[] = [], audit?
     children.length > 0
       ? `<div class="variants"><span class="eyebrow">Response scenarios confirmed (${children.length})</span>${children.map((child) => renderFlow(child)).join('')}</div>`
       : '';
-  return `<div class="flow">
+  return `<div class="flow" id="${escapeHtml(flow.id)}">
     <div class="flow-head"><h3>${escapeHtml(flow.title)}</h3><span class="chip-group">${originTag}${similarTag}${discoveryTag}<span class="chip ${chip.tone}">${escapeHtml(chip.label)}</span></span></div>
     ${summary}
     ${steps}
