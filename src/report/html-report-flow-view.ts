@@ -1,43 +1,44 @@
-import {
-  type ReportFlow,
-  type ReportResponseVariantAudit,
-  type ReportRuntimeError,
-  type ReportStep,
-} from './contract.js';
+import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportStep } from './contract.js';
 import { actionLabel } from '../agent/action-labels.js';
-import { escapeHtml, summarizeReason, metaRow, expectationTone } from './html-report-format.js';
+import {
+  escapeHtml,
+  expectationTone,
+  plural,
+  renderCode,
+  renderTarget,
+  summarizeReason,
+} from './html-report-format.js';
+import { FLOW_STATE_LABEL, type FlowState, type FlowView, type ReportView } from './html-report-model.js';
+import { renderScenario } from './html-report-variant-view.js';
 
-/** One consistent label for "we don't yet know if this works" — whether the cause is an
- * replay that couldn't reproduce the flow, or a flow the agent
- * itself never considered verified. The specific reason still shows in the note underneath;
- * this chip only answers the one question a reader scans the board for. */
-export function flowStatusChip(flow: ReportFlow): { tone: string; label: string } {
-  if (flow.finding?.status === 'confirmed') return { tone: 'critical', label: 'finding confirmed' };
-  if (flow.finding?.status === 'suspected') return { tone: 'warning', label: 'suspected problem' };
-  if (flow.replayConfirmed) return { tone: 'success', label: 'replay confirmed' };
-  return { tone: 'warning', label: 'needs review' };
+export const dot = (state: FlowState): string => `<span class="dot ${state}"></span>`;
+
+/** One flow in a list, linked to its page. */
+export function renderFlowRow({ flow, state, scenarios }: FlowView): string {
+  const tags = [
+    flow.origin === 'derived' ? 'response variant' : '',
+    scenarios.length > 0 ? plural(scenarios.length, 'variant') : '',
+    flow.test ? 'test' : '',
+  ].filter(Boolean);
+  return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b>${tags.map((tag) => `<span class="tag">${tag}</span>`).join('')}<span class="state ${state}">${FLOW_STATE_LABEL[state]}</span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
-/** `flow.id` for a discovered flow is always `<runId>-flow-<n>`; pull the ordinal back out to
- * label a similar-shaped flow ("similar to Flow N") without threading a lookup table around. */
-export function flowOrdinal(flowId: string): string | undefined {
-  return flowId.match(/-flow-(\d+)$/)?.[1];
-}
-
-export function renderStep(step: ReportStep): string {
+function renderStep(step: ReportStep): string {
   const parts = [`<span class="verb">${escapeHtml(step.action)}</span>`];
-  if (step.target) parts.push(`<span class="target mono">${escapeHtml(step.target)}</span>`);
-  if (step.value !== undefined) parts.push(`<span class="target mono">= ${escapeHtml(step.value)}</span>`);
-  const errorNote = step.error
-    ? `<div class="step-error">${escapeHtml(step.errorLabel ?? 'Action failed')}: ${escapeHtml(summarizeReason(step.error))}</div>`
-    : '';
-  const expectationNote = step.expectation
-    ? `<div class="step-note"><span class="chip ${expectationTone(step.expectation.status)}">expectation ${step.expectation.index} ${escapeHtml(step.expectation.status)}</span>${step.expectation.status === 'met' ? '' : ` ${escapeHtml(step.expectation.detail)}`}</div>`
-    : '';
-  const safetyNote = step.safetyBlocked
-    ? `<div class="step-note">Safety policy blocked ${step.safetyBlocked} request${step.safetyBlocked === 1 ? '' : 's'}</div>`
-    : '';
-  return `<li class="step"><span class="idx mono">${step.number}</span><span>${parts.join(' ')}${errorNote}${expectationNote}${safetyNote}</span></li>`;
+  if (step.target) parts.push(renderTarget(step.target));
+  if (step.value !== undefined) parts.push(`<span class="value">${escapeHtml(step.value)}</span>`);
+  const notes = [
+    step.error
+      ? `<div class="step-note critical">${escapeHtml(step.errorLabel ?? 'Action failed')}: ${escapeHtml(summarizeReason(step.error))}</div>`
+      : '',
+    step.expectation
+      ? `<div class="step-note ${expectationTone(step.expectation.status)}">expectation ${step.expectation.index} ${escapeHtml(step.expectation.status)}${step.expectation.status === 'met' ? '' : `: ${escapeHtml(step.expectation.detail)}`}</div>`
+      : '',
+    step.safetyBlocked
+      ? `<div class="step-note warning">Safety policy blocked ${plural(step.safetyBlocked, 'request')}</div>`
+      : '',
+  ];
+  return `<li>${parts.join(' ')}${notes.join('')}</li>`;
 }
 
 const RUNTIME_KIND_LABEL: Record<ReportRuntimeError['kind'], string> = {
@@ -55,17 +56,18 @@ export function renderRuntimeIssue(issue: ReportRuntimeError): string {
   const count = issue.occurrences > 1 ? ` ×${issue.occurrences}` : '';
   const request =
     issue.method || issue.url
-      ? `<span class="mono">${escapeHtml([issue.method, issue.status !== undefined ? String(issue.status) : undefined, issue.url].filter(Boolean).join(' '))}</span> `
+      ? ` <code>${escapeHtml([issue.method, issue.status !== undefined ? String(issue.status) : undefined, issue.url].filter(Boolean).join(' '))}</code>`
       : '';
   // For http_error, `message` is always the fixed template "HTTP <status> response" — the status
-  // is already in the request span above, so repeating it here would just say the same thing twice.
-  const message = issue.kind === 'http_error' ? '' : escapeHtml(summarizeReason(issue.message));
-  const origin = issue.safetyRelated
-    ? ' <span class="chip muted">safety-related</span>'
-    : issue.simulated
-      ? ' <span class="chip muted">simulated by Appwalk</span>'
-      : '';
-  return `<div class="runtime-issue"><strong>${escapeHtml(label)}${count}</strong>${origin} ${request}${message}</div>`;
+  // is already in the request above, so repeating it here would just say the same thing twice.
+  const message = issue.kind === 'http_error' ? '' : ` ${escapeHtml(summarizeReason(issue.message))}`;
+  const origin = issue.safetyRelated ? 'safety-related' : issue.simulated ? 'simulated by Appwalk' : '';
+  return `<li><strong>${escapeHtml(label)}${count}</strong>${origin ? ` <span class="tag">${origin}</span>` : ''}${request}${message}</li>`;
+}
+
+export function renderRuntimeIssues(issues: ReportRuntimeError[], heading: string): string {
+  if (issues.length === 0) return '';
+  return `<h4>${heading}</h4><ul class="issues">${issues.map(renderRuntimeIssue).join('')}</ul>`;
 }
 
 const VARIANT_STATUS_LABEL: Record<ReportResponseVariantAudit['planningStatus'], string> = {
@@ -79,93 +81,122 @@ const VARIANT_STATUS_LABEL: Record<ReportResponseVariantAudit['planningStatus'],
 /** Response-scenario planning is a whole extra pipeline (capture a real JSON response, propose a
  * patch, replay it, confirm it changed the UI) — worth surfacing even when it produced nothing,
  * since "0 confirmed, 3 rejected" explains why a flow has no variants instead of leaving it silent. */
-export function renderVariantAudit(audit: ReportResponseVariantAudit): string {
-  if (!audit.enabled) return '';
-  const statusLabel = VARIANT_STATUS_LABEL[audit.planningStatus];
-  const counts = metaRow([
-    `${audit.fixturesFound} fixture${audit.fixturesFound === 1 ? '' : 's'} captured`,
+function renderVariants(view: FlowView): string {
+  const audit = view.run.run.responseVariants.find((candidate) =>
+    view.flow.id.endsWith(`-flow-${candidate.flowIndex + 1}`),
+  );
+  // A derived flow that no recorded scenario leads to still has a page, so it is listed here.
+  const others = view.run.derived.filter(
+    (derived) => derived.parent === view && !view.scenarios.some(({ flow }) => flow === derived),
+  );
+  if (!audit?.enabled && others.length === 0) return '';
+  const intro = audit?.enabled ? renderVariantAudit(audit) : '';
+  return `<section class="variants"><h3>Response variants</h3>${intro}<div class="cards wide">${view.scenarios.map((scenario) => renderScenario(scenario)).join('')}</div>${others.map(renderFlowRow).join('')}</section>`;
+}
+
+function renderVariantAudit(audit: ReportResponseVariantAudit): string {
+  const facts = [
+    VARIANT_STATUS_LABEL[audit.planningStatus],
+    `${plural(audit.fixturesFound, 'response')} captured`,
     `${audit.proposed} proposed`,
     `${audit.confirmed} confirmed`,
     `${audit.plannerRejected} rejected`,
-  ]);
-  const rejectionReasons =
-    audit.plannerRejectionReasons.length > 0
-      ? `<div class="runtime-issue">Rejected: ${audit.plannerRejectionReasons.map((reason) => escapeHtml(reason)).join('; ')}</div>`
-      : '';
-  const skipped =
-    audit.skipped.length > 0
-      ? audit.skipped
-          .map(
-            (entry) =>
-              `<div class="runtime-issue"><strong>${escapeHtml(entry.name)}</strong> skipped — ${escapeHtml(summarizeReason(entry.reason))}</div>`,
-          )
-          .join('')
-      : '';
-  const plannerNote = audit.plannerReason ? `<div class="runtime-issue">${escapeHtml(audit.plannerReason)}</div>` : '';
-  const tone = audit.planningStatus === 'failed' ? 'warning' : 'muted';
-  return `<div class="note ${tone}"><span class="eyebrow">Response scenarios · ${escapeHtml(statusLabel)}</span>${counts}${rejectionReasons}${skipped}${plannerNote}</div>`;
+  ].join(', ');
+  const notes = [
+    audit.plannerRejectionReasons.length > 0 ? `Rejected: ${audit.plannerRejectionReasons.join('; ')}` : '',
+    audit.plannerReason ?? '',
+  ].filter(Boolean);
+  return `<p class="muted">The same flow, replayed with a changed answer from the server: ${facts}.</p>${notes.map((note) => `<p class="muted">${escapeHtml(summarizeReason(note))}</p>`).join('')}`;
 }
 
 /** Why a replay did not confirm a flow: the reason first, then where it stopped and what the page looked like. */
-function renderReplayFailure(failure: NonNullable<ReportFlow['replayFailure']>): string {
+function renderReplayFailure(failure: NonNullable<ReportFlow['replayFailure']>, heading: string): string {
   const where = [
     failure.cause ? `cause: ${escapeHtml(failure.cause)}` : '',
     failure.step !== undefined
       ? `step ${failure.step}${failure.action ? `: ${escapeHtml(actionLabel(failure.action))}` : ''}`
       : '',
   ].filter(Boolean);
-  const error = failure.error ? `<div class="runtime-issue">${escapeHtml(summarizeReason(failure.error))}</div>` : '';
-  const lastUrl = failure.lastUrl
-    ? `<div class="runtime-issue">last URL <span class="mono">${escapeHtml(failure.lastUrl)}</span></div>`
-    : '';
-  const lastPage = failure.lastSnapshot
-    ? `<details><summary>last page state</summary><pre class="snapshot mono">${escapeHtml(failure.lastSnapshot)}</pre></details>`
-    : '';
-  return `<div class="note warning"><span class="eyebrow">Replay</span><span>${escapeHtml(summarizeReason(failure.reason))}</span>${where.length > 0 ? metaRow(where) : ''}${error}${lastUrl}${lastPage}</div>`;
+  return [
+    `<h4>${heading}</h4><p>${escapeHtml(summarizeReason(failure.reason))}${where.length > 0 ? ` <span class="muted">(${where.join(', ')})</span>` : ''}</p>`,
+    failure.error ? `<p class="muted">${escapeHtml(summarizeReason(failure.error))}</p>` : '',
+    failure.lastUrl ? `<p class="muted">Last page <code>${escapeHtml(failure.lastUrl)}</code></p>` : '',
+    failure.lastSnapshot
+      ? `<details class="fold"><summary>Page when replay stopped</summary><pre>${escapeHtml(failure.lastSnapshot)}</pre></details>`
+      : '',
+  ].join('');
 }
 
-/** A finding is shown with its summary whether or not it carries a failure message: a confirmed one has none. */
-function renderFinding(finding: NonNullable<ReportFlow['finding']>): string {
-  const tone = finding.status === 'confirmed' ? 'critical' : 'warning';
-  const summary = finding.summary ? `<span>${escapeHtml(summarizeReason(finding.summary))}</span>` : '';
-  const failure = finding.failure
-    ? `<div class="runtime-issue">${escapeHtml(summarizeReason(finding.failure))}</div>`
-    : '';
-  return `<div class="note ${tone}"><span class="eyebrow">Finding · ${finding.status}</span>${summary}${failure}</div>`;
+/** What the reader has to know about a flow before its steps: the problem, what was done, and why it is not settled. */
+function renderStory({ flow, state }: FlowView): string {
+  const parts: string[] = [];
+  if (flow.finding) {
+    parts.push(
+      `<div class="problem ${state}"><h4>${state === 'bad' ? 'What is wrong' : 'What looks wrong'}</h4><p>${escapeHtml(summarizeReason(flow.finding.summary))}</p></div>`,
+    );
+  }
+  if (flow.summary && flow.summary !== 'No flow summary provided.') {
+    parts.push(`<h4>What the persona did</h4><p>${escapeHtml(flow.summary)}</p>`);
+  }
+  const heading =
+    state === 'bad'
+      ? 'How the replay ended'
+      : state === 'check'
+        ? 'Why it still needs a check'
+        : 'Why it is not confirmed';
+  const failure = flow.finding?.failure ? summarizeReason(flow.finding.failure) : undefined;
+  if (failure && failure !== (flow.replayFailure && summarizeReason(flow.replayFailure.reason))) {
+    parts.push(`<h4>${heading}</h4><p>${escapeHtml(failure)}</p>`);
+    if (flow.replayFailure) parts.push(renderReplayFailure(flow.replayFailure, 'How the replay ended'));
+  } else if (flow.replayFailure) {
+    parts.push(renderReplayFailure(flow.replayFailure, heading));
+  } else if (state === 'open' && !flow.discoveryVerified) {
+    parts.push(
+      `<h4>${heading}</h4><p>The persona did not reach a result that could be verified, so the flow was not replayed.</p>`,
+    );
+  }
+  parts.push(renderRuntimeIssues(flow.runtimeIssues, 'Browser errors during replay'));
+  return parts.join('');
 }
 
-export function renderFlow(flow: ReportFlow, children: ReportFlow[] = [], audit?: ReportResponseVariantAudit): string {
-  const chip = flowStatusChip(flow);
-  const originTag = flow.origin === 'derived' ? `<span class="chip muted">derived scenario</span>` : '';
-  const similarOrdinal = flow.similarTo ? flowOrdinal(flow.similarTo) : undefined;
-  const discoveryTag =
+function renderNeighbours(list: FlowView[], view: FlowView): string {
+  const position = list.indexOf(view);
+  const link = (target: FlowView | undefined, label: string): string =>
+    target
+      ? `<a class="${label.toLowerCase()}" href="#${escapeHtml(target.flow.id)}"><span class="muted">${label}</span>${escapeHtml(target.flow.title)}</a>`
+      : '<span></span>';
+  if (position < 0 || list.length < 2) return '';
+  return `<nav class="neighbours" aria-label="Other flows">${link(list[position - 1], 'Previous')}${link(list[position + 1], 'Next')}</nav>`;
+}
+
+/** The page of one flow: its story and its steps side by side, then its variants and its test. */
+export function renderFlowPage(view: FlowView, report: ReportView): string {
+  const { flow, run, state, parent } = view;
+  const isProblem = flow.finding !== undefined && !parent;
+  const [tab, back, backLabel] = isProblem
+    ? ['problems', 'problems', 'All problems']
+    : parent
+      ? ['variants', parent.flow.id, parent.flow.title]
+      : ['personas', run.anchor, run.name];
+  const facts = [
     flow.origin === 'discovered'
-      ? `<span class="chip muted">${flow.discoveryVerified ? 'discovery verified' : 'not verified in discovery'}</span>`
-      : '';
-  const similarTag = similarOrdinal ? `<span class="chip muted">similar to Flow ${similarOrdinal}</span>` : '';
-  const summary =
-    flow.summary && flow.summary !== 'No flow summary provided.'
-      ? `<p class="flow-summary">${escapeHtml(flow.summary)}</p>`
-      : '';
-  const steps =
-    flow.steps.length > 0
-      ? `<ol class="steps">${flow.steps.map(renderStep).join('')}</ol>`
-      : `<p class="empty">No recorded steps.</p>`;
-  const failure = flow.replayFailure ? renderReplayFailure(flow.replayFailure) : '';
-  const finding = flow.finding ? renderFinding(flow.finding) : '';
-  const runtimeNotes =
-    flow.runtimeIssues.length > 0
-      ? `<div class="note warning"><span class="eyebrow">Runtime</span>${flow.runtimeIssues.map(renderRuntimeIssue).join('')}</div>`
-      : '';
-  const variantAudit = audit ? renderVariantAudit(audit) : '';
-  const variants =
-    children.length > 0
-      ? `<div class="variants"><span class="eyebrow">Response scenarios confirmed (${children.length})</span>${children.map((child) => renderFlow(child)).join('')}</div>`
-      : '';
-  return `<div class="flow" id="${escapeHtml(flow.id)}">
-    <div class="flow-head"><h3>${escapeHtml(flow.title)}</h3><span class="chip-group">${originTag}${similarTag}${discoveryTag}<span class="chip ${chip.tone}">${escapeHtml(chip.label)}</span></span></div>
-    ${summary}
-    ${steps}
-    ${failure}${finding}${runtimeNotes}${variantAudit}${variants}
-  </div>`;
+      ? flow.discoveryVerified
+        ? 'verified in discovery'
+        : 'not verified in discovery'
+      : '',
+    flow.origin === 'derived' ? 'response variant' : '',
+  ].filter(Boolean);
+  const similar = flow.similarTo ? report.flows.find((candidate) => candidate.flow.id === flow.similarTo) : undefined;
+  return `<section class="view" id="${escapeHtml(flow.id)}" data-tab="${tab}">
+    <a class="back" href="#${escapeHtml(back)}">‹ ${escapeHtml(backLabel)}</a>
+    <header class="title"><span class="badge ${state}">${FLOW_STATE_LABEL[state]}</span><h2>${escapeHtml(flow.title)}</h2>
+      <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
+    <div class="columns"><div class="story">${renderStory(view)}</div>
+      <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? `<ol class="steps">${flow.steps.map(renderStep).join('')}</ol>` : '<p class="muted">No recorded steps.</p>'}</div></div>
+    ${renderVariants(view)}
+    ${flow.test ? `<h3>Generated test</h3>${flow.test.skipped ? `<p class="muted">${SKIPPED_TEST_NOTE}</p>` : ''}${renderCode(flow.test.code)}` : ''}
+    ${renderNeighbours(isProblem ? report.problems : parent ? [] : run.flows, view)}
+  </section>`;
 }
+
+export const SKIPPED_TEST_NOTE = 'Skipped until you fill in a value that Appwalk had to hide.';

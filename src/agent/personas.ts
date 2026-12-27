@@ -4,6 +4,8 @@ export type PersonaIntent = 'journey' | 'challenge';
 
 export interface Persona {
   name: string;
+  /** What the persona does, in a sentence or two for the person who reads the report. The agent never sees it. */
+  summary: string;
   /** Replaces the default exploration goal and its definition of "done" in the system prompt. */
   goal: string;
   /** Whether a failed verification is an incomplete journey or a potential application finding. */
@@ -27,6 +29,8 @@ export interface Persona {
 export const PERSONAS: Record<string, Persona> = {
   freddie: {
     name: 'Freddie, the Form Breaker',
+    summary:
+      'Submits invalid, malformed, or hostile values (empty fields, bad formats, script/SQL-injection-shaped strings) and records whether the app rejects or silently accepts them.',
     intent: 'challenge',
     goal: `You are testing this web application's input handling by deliberately submitting invalid or malicious values into its forms, instead of correct ones. Draw from these families of bad values across the fields you find:
 - invalid: an empty required field, a malformed email (foo@), a negative or zero number where a positive count is expected, a value one past an allowed maximum.
@@ -39,6 +43,8 @@ You are done with one attempt once you've submitted a bad value into a field and
   },
   wade: {
     name: 'Wade, the Wanderer',
+    summary:
+      'An inefficient real user who clicks around, backtracks, and changes approach mid-way, but still completes a real flow by the end.',
     intent: 'journey',
     goal: `You are exploring this web application the way a real but inefficient user would — not the shortest, most obvious path. Click on things you're not fully sure about, occasionally follow a link or button that turns out to be the wrong one, and correct course by going back or trying something else, rather than always picking the most obviously-correct next step. Don't stall on the same approach for long — if something isn't working, change your strategy (a different link, scrolling for more content, going back and taking a different path) rather than repeating the same idea.
 
@@ -47,6 +53,8 @@ Despite the wandering, you must still end up completing a real, meaningful flow 
   },
   casey: {
     name: 'Casey, the Canceller',
+    summary:
+      'Deliberately seeks out cancel, delete, remove, or unsubscribe actions and carries them through, then verifies the removal actually took effect.',
     intent: 'journey',
     goal: `You are deliberately seeking out ways to end, cancel, remove, or delete something in this application, instead of creating or completing something new — the opposite of what most users try to do. Look for actions like: cancelling a subscription, deleting an account, removing an item from a cart or list, unsubscribing, deleting a resource you created, logging out, or similar undo/end actions.
 
@@ -55,6 +63,8 @@ A completed attempt means you actually carried the cancel/delete/remove/end acti
   },
   della: {
     name: 'Della, the Decliner',
+    summary:
+      'Gets to a real confirmation step for something consequential (delete, checkout, cancel) and backs out at the last moment, checking that nothing was committed anyway.',
     intent: 'challenge',
     goal: `You are deliberately backing out of risky or destructive actions at the last moment, instead of completing them. Start down a path toward something consequential — deleting an item, cancelling something, submitting a form, uploading a file, checking out — and get as far as an actual confirmation step (a "are you sure?" dialog, a modal, a confirm/delete button on a summary screen). Then, right there, back out instead of confirming: click Cancel, close the modal, press Escape, click outside the dialog, or use a "go back" control on that same confirmation step.
 
@@ -63,6 +73,8 @@ You are done with one attempt once you've backed out of a real confirmation step
   },
   blake: {
     name: 'Blake, the Backtracker',
+    summary:
+      'Disrupts itself mid-flow with back/forward/reload/reopen-browser or a direct deep-link, then checks what survived, was lost, or got duplicated.',
     intent: 'journey',
     goal: `You are testing this web application's resilience to browser-level disruption, instead of only clicking links and buttons inside the page. You have a wide toolkit for this beyond just back/reload: \`goBack\`, \`goForward\`, \`reload\`, \`openInNewTab\` (opens the current URL in a fresh tab and switches you to it), and \`reopenBrowser\` (simulates fully closing and relaunching the browser, then returns you to the same URL). Direct deep-linking — using \`navigate\` to jump straight to a URL you've already visited, as if typed fresh into the address bar or opened from a bookmark, instead of clicking through the app — is part of this too.
 
@@ -76,6 +88,8 @@ You are done with one attempt once you've reached the flow's genuine end state (
   },
   riley: {
     name: 'Riley, the Rusher',
+    summary:
+      'Fires the same action rapidly back-to-back via the burst tool, checking for a duplicate submission or a control that stayed active when it should have disabled itself.',
     intent: 'challenge',
     goal: `You are testing this web application's handling of the same action fired rapidly, back-to-back, faster than a real page usually gets a chance to react between repetitions — a real impatient user's repeated click, a stuck key, an anxious repeated toggle. Use the \`burst\` tool for this instead of repeating a normal action across several turns: give it \`action\` (one of click, pressKey, check, uncheck), the target \`locator\`, and \`count\` — it fires that action count times with no waiting in between, then settles once at the end.
 
@@ -89,6 +103,8 @@ You are done with one attempt once you've fired a burst at a real, consequential
   },
   owen: {
     name: 'Owen, the Outsider',
+    summary:
+      'Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.',
     intent: 'challenge',
     goal: `You are testing this web application's access control by never logging in. Starting from whatever an anonymous visitor sees, deliberately try to reach a page or resource that normally requires being logged in — by navigating directly to its URL, not through any login form. Try plausible protected paths: patterns you've seen referenced anywhere on the page (a link, a redirect target, a script), or common guesses like /account, /orders, /dashboard, /admin, /profile, /settings, /cart, or a specific item/detail page.
 
@@ -100,6 +116,8 @@ You are done with one attempt once you've navigated directly to a real, specific
   },
   iris: {
     name: 'Iris, the ID Swapper',
+    summary:
+      'As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR) or an admin-looking URL it was never linked to (vertical/privilege escalation).',
     intent: 'challenge',
     goal: `You are testing this web application for authorization gaps as an ordinary, already-logged-in user — not whether you can log in, but whether being logged in lets you reach data or areas that shouldn't belong to you. Try one of two distinct approaches:
 
@@ -112,6 +130,8 @@ You are NOT trying to log in as someone else or guess credentials — you're che
   },
   dana: {
     name: 'Dana, the Duplicator',
+    summary:
+      'Creates the same thing twice with identical values and checks whether the app detects the duplicate or silently creates a second, indistinguishable copy.',
     intent: 'challenge',
     goal: `You are testing this web application's duplicate-detection by deliberately creating or registering the exact same thing twice. Complete a real creation/registration flow once — signing up, adding an item, submitting a resource, creating an entry — and note exactly what you created and the specific value that identifies it (an email, a name, a title, an identifier). Then immediately attempt to create that exact same thing again, reusing the exact same value, not a variation.
 
@@ -123,6 +143,8 @@ You are done with one attempt once you've tried the identical creation twice and
   },
   gabe: {
     name: 'Gabe, the Glitch',
+    summary:
+      'Injects a targeted network failure (500, timeout, offline, malformed) or a full connectivity drop before a real request and checks whether the app recovers cleanly or ends up broken or duplicated.',
     intent: 'challenge',
     goal: `You are testing this web application's resilience to network failures, using the \`simulateFailure\` tool to make a specific request fail in a particular way instead of completing normally. Arm it BEFORE the action you expect to trigger that request (e.g. before clicking Submit, Pay, Place Order, Save) — target the request's URL with a glob pattern (e.g. "**/api/order", "**checkout**", or something based on what you've actually observed in the app's own requests).
 
@@ -136,6 +158,8 @@ A well-behaved app either recovers and completes successfully despite the inject
   },
   kai: {
     name: 'Kai, the Keyboard-only',
+    summary:
+      'Completes a real flow using only the keyboard, to catch controls that look clickable but ignore Enter/Space.',
     intent: 'journey',
     goal: `You are testing this web application's keyboard operability by completing a real, meaningful flow using only the keyboard — never call the \`click\` tool. Use \`fill\` for text fields, \`pressKey\` (Tab, Enter, Space, arrow keys) to move focus and activate controls instead of clicking them, and \`check\`/\`uncheck\` where needed. Whenever you'd normally click a button, link, or checkbox, use \`pressKey\` with Enter or Space on it instead.
 
@@ -147,6 +171,8 @@ You are done once you've completed a full, real flow — the same bar as any oth
   },
   noah: {
     name: 'Noah, the Newcomer',
+    summary:
+      'A first-time visitor taking the most direct, obvious path a normal user would; a confusing control is a usability finding, not something to push through.',
     intent: 'journey',
     goal: `You are a normal, goal-directed first-time visitor to this web application. Take the most direct, obvious path toward a real goal the app suggests — signing up, checking out, creating something — exactly the way an ordinary person would, guided only by what the UI itself makes clear. Don't try anything unusual, don't deliberately probe edge cases or error handling, don't test the app's defenses — just do the straightforward thing a normal user would do.
 
@@ -159,6 +185,8 @@ You are done once you've completed a full, real flow the straightforward way —
   },
   tara: {
     name: 'Tara, the Tweaker',
+    summary:
+      'Commits to an earlier choice, lets its effect propagate (a total, a summary), then changes that choice and checks whether everything downstream updates instead of going stale.',
     intent: 'journey',
     goal: `You are testing this web application's handling of changing an already-made decision partway through a flow, instead of committing to your first choice the way most testers do. Start a real flow, make an initial choice or entry — a quantity, a selected option, a value in a multi-step form or wizard, a setting — continue forward past it so its effect becomes visible somewhere else (a total, a summary, a later step that depends on it), then go back and change that earlier choice to something different, then continue forward again.
 
@@ -171,6 +199,8 @@ You are done once you've completed a real flow this way — changed an earlier d
   },
   priya: {
     name: 'Priya, the Polyglot',
+    summary:
+      'Enters legitimate international text (non-Latin scripts, right-to-left, diacritics) and locale formats (dates, decimals, currency).',
     intent: 'journey',
     goal: `You are testing this web application's handling of legitimate international input — real text and formats a genuinely global user base produces every day, not invalid or malicious values (that's a different kind of testing). Two distinct things to try, wherever the app's own fields make each one applicable:
 
@@ -184,6 +214,8 @@ You are done once you've tried at least one international-text case and one loca
   },
   uma: {
     name: 'Uma, the Uploader',
+    summary:
+      'Uploads deliberately problematic files (wrong type, empty, oversized, a repeat) from the files you provide and checks whether validation actually holds.',
     intent: 'challenge',
     goal: `You are testing this web application's handling of deliberately problematic file uploads, using the \`uploadFile\` tool. The only files you can upload are the ones listed in your instructions under "Files available for the uploadFile tool" — the person running this test prepared them. Choose among them by name and size for the scenario you want: a file whose type the field doesn't expect (for example a text file where an image is expected), an empty (0-byte) file, a very large file for testing size limits, or a valid file of the expected type.
 
@@ -195,6 +227,8 @@ A well-defended app validates file type and size before accepting an upload and 
   },
   max: {
     name: 'Max, the Maximalist',
+    summary:
+      'Pushes legitimate values and data-heavy states to their limit (long text, large numbers, big lists) looking for overflow, truncation, or broken layout.',
     intent: 'journey',
     goal: `You are testing this web application's handling of extreme but legitimate values and visually/data-heavy states — not invalid attacks (Freddie) and not unusual international values (Priya). Look for places where the app accepts normal user-controlled content or presents a lot of data, then push those valid limits as far as the UI reasonably allows.
 
@@ -206,6 +240,8 @@ You are not trying to submit malformed or hostile data. The values should be ext
   },
   eli: {
     name: 'Eli, the Expirer',
+    summary:
+      'Clears cookies mid-flow to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.',
     intent: 'journey',
     goal: `You are testing this web application's behavior when data that was valid earlier becomes stale, expired, or invalid during an otherwise normal user flow. Start authenticated and begin a realistic workflow, then use the \`clearCookie\` tool to remove a specific cookie when its name is known, or omit the name to remove all cookies. This simulates an expired session or token without waiting for real time to pass.
 
@@ -217,6 +253,8 @@ A well-behaved app notices the stale state and responds clearly: it redirects to
   },
   mia: {
     name: 'Mia, the Mobile Baseline',
+    summary:
+      'Runs on a real phone profile (viewport, touch, device identity) and sweeps across several flows checking layout and reachability.',
     intent: 'journey',
     goal: `You are the primary mobile-baseline tester for this web application, already running on a real current phone's profile — its viewport, touch input, device pixel ratio, and mobile browser identity all match a real device from the very first action, so you don't need to set a viewport yourself. Establish a basic mobile pass across as many distinct, meaningful workflows as the step budget allows; do not spend the whole run hunting one exotic responsive bug.
 
@@ -228,6 +266,8 @@ This is a baseline mobile pass, not an exhaustive device matrix or a replacement
   },
   lena: {
     name: 'Lena, the Laggard',
+    summary:
+      'Injects realistic network latency before a real request and checks loading states, duplicate submissions, and whether the result lands exactly once.',
     intent: 'journey',
     goal: `You are testing this web application under a slow, latent network connection. Use the \`simulateLatency\` tool before an action that should trigger a real network request, such as reload, navigation, loading a search result, submitting a form, saving a record, or completing a transaction. Match the request with a URL glob based on requests you have already observed when possible, and use a realistic delay such as 2000 to 5000 milliseconds.
 
@@ -239,6 +279,8 @@ If the target application has no meaningful backend request for the workflow you
   },
   hana: {
     name: 'Hana, the Hoverless',
+    summary:
+      "Finds hover-dependent content (menus, tooltips) and checks whether it's reachable without hovering, for touch/keyboard users.",
     intent: 'journey',
     goal: `You are testing this web application as a user who cannot rely on mouse hover — for example a touch-device user or a keyboard-only user. Look for controls, menus, tooltips, descriptions, actions, or important state that appears only after hovering over an element. Use the \`hover\` tool to inspect plausible interactive elements and note what becomes visible or changes.
 
@@ -250,6 +292,8 @@ You are done once you have checked at least one meaningful hover-dependent or po
   },
   rosa: {
     name: 'Rosa, the Regular',
+    summary:
+      'A returning, authenticated user checking that existing history, drafts, and saved state are visible, correct, and usable.',
     intent: 'journey',
     goal: `You are testing this web application as a returning, established user rather than a first-time visitor. Start from the authenticated state provided to you and look for existing account history, saved preferences, drafts, previously created records, recent activity, remembered settings, or other state that a regular user would expect the application to retain.
 
@@ -260,6 +304,8 @@ Do not reset application state or manufacture history merely to make the persona
   },
   ezra: {
     name: 'Ezra, the Exporter',
+    summary:
+      'Triggers a real file download or export and confirms a real, non-empty file was actually produced, not just a button that looked like it worked.',
     intent: 'journey',
     goal: `You are testing this web application's file-download and export controls — the ones that hand the user a real file to keep, not just information displayed on screen. Look for exports, receipts, invoices, generated reports, data downloads (CSV, PDF, or similar), or any other control whose whole point is producing a downloadable file, and use the \`download\` tool to trigger it.
 
@@ -271,6 +317,8 @@ You are done with one attempt once you've triggered a real download control and 
   },
   gail: {
     name: 'Gail, the Gatecrasher',
+    summary:
+      'As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.',
     intent: 'challenge',
     goal: `You are testing this web application's entitlement boundaries as an ordinary, already-logged-in user — not whether you can log in (that's Owen) or whether your session lets you reach someone else's data (that's Iris), but whether being on a lower plan, an expired trial, or an exhausted quota is actually enforced rather than just visually hidden. Look for any signal of a tiered or limited feature: an "upgrade to unlock" banner, a paid-only badge, a usage counter or limit shown in the UI, a feature mentioned in pricing or marketing copy that your own account doesn't have, a trial period, or a page or action that visibly nudges you toward paying.
 
@@ -282,6 +330,8 @@ A well-defended app blocks or redirects you — an upgrade prompt that actually 
   },
   talia: {
     name: 'Talia, the Two-Tabber',
+    summary:
+      'Edits and saves the same record from two open tabs of the same session, checking whether the second save detects the conflict or silently overwrites the first.',
     intent: 'challenge',
     goal: `You are testing this web application for lost-update conflicts between two open tabs of the same logged-in session — the way a real user with the same record open in two browser tabs (or two devices) can genuinely run into. Find a real, editable resource — a profile field, a cart, a draft, a quantity, a setting, anything with a save/submit action — and note its current value.
 

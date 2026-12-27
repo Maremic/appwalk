@@ -64,6 +64,7 @@ export function generateTestSuite(batch: ExplorationBatch, args: CliArgs): Gener
       generatedFlowCount: generated.length,
       fixtures: suite?.fixtureHelperPath ? 'fixtures.ts' : undefined,
       skippedFlowIndexes: [...skippedIndexes],
+      tests: suite?.tests,
       issues,
     },
   };

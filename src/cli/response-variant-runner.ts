@@ -7,13 +7,18 @@ import type { BrowserLifecycle } from '../browser/actions.js';
 import type { CliArgs } from './args.js';
 import type { EvidenceEntry, EvidenceLog } from '../evidence/log.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
-import { applyResponseVariant, installResponseFixtures, responseFixtureMatchesSelector } from '../response/variants.js';
+import {
+  applyResponseVariant,
+  describeResponseVariant,
+  installResponseFixtures,
+  responseFixtureMatchesSelector,
+} from '../response/variants.js';
 import type { ExpectationObservation } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
 import { hasObservableReplayDifference, replay, type ReplayResult } from '../verify/replay.js';
-import type { ReportResponseVariantAudit } from '../report/contract.js';
+import type { ReportResponseScenario, ReportResponseVariantAudit } from '../report/contract.js';
 import type { Redactor } from '../security/redaction.js';
 import type { Logger } from '../logging/logger.js';
 import { attachCrashDetection, attachPopupDetection, attachWebSocketCapture } from './browser-observability.js';
@@ -161,13 +166,25 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       cancelled = true;
       break;
     }
+    const scenario: ReportResponseScenario = {
+      name: variant.name,
+      status: 'not_confirmed',
+      ...describeResponseVariant(baseFlow.responseFixtures!, variant),
+      expectation: {
+        assertion: variant.expectation.assertion,
+        locator: variant.expectation.locator,
+        value: variant.expectation.value,
+      },
+    };
+    responseVariantAudit.scenarios.push(scenario);
+    const skip = (reason: string): void => {
+      scenario.reason = reason;
+      responseVariantAudit.skipped.push({ name: variant.name, reason });
+    };
     try {
       const variantFixtures = applyResponseVariant(baseFlow.responseFixtures!, variant);
       if (!variantFixtures) {
-        responseVariantAudit.skipped.push({
-          name: variant.name,
-          reason: 'The proposed patch did not apply to the captured response.',
-        });
+        skip('The proposed patch did not apply to the captured response.');
         continue;
       }
       const scenarioId = `derived-${runId}-${flowIndex + 1}-${variantIndex + 1}`;
@@ -283,9 +300,8 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       );
 
       if (!variantResult.reproduced) {
-        responseVariantAudit.skipped.push({
-          name: variant.name,
-          reason: variantResult.failedAt
+        skip(
+          variantResult.failedAt
             ? `Replay failed at step ${variantResult.failedAt.step}: ${variantResult.failedAt.error}`
             : variantResult.safetyBlocked > 0
               ? `Replay was limited by the safety policy: ${variantResult.safetyBlocked} request${variantResult.safetyBlocked === 1 ? '' : 's'} blocked.`
@@ -296,23 +312,17 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
                   : variantResult.expectationsReproduced
                     ? 'Replay did not satisfy the flow verification.'
                     : 'Replay did not reproduce the original expectation signals.',
-        });
+        );
         flowLogger.verbose(`Response scenario "${variant.name}": replay failed`);
         continue;
       }
       if (variantExpectationResult?.expectation?.status !== 'met') {
-        responseVariantAudit.skipped.push({
-          name: variant.name,
-          reason: 'The derived expectation was not observed after the source response was applied.',
-        });
+        skip('The derived expectation was not observed after the source response was applied.');
         flowLogger.verbose(`Response scenario "${variant.name}": expectation not observed`);
         continue;
       }
       if (!hasObservableReplayDifference(baselineReplayResult, variantResult)) {
-        responseVariantAudit.skipped.push({
-          name: variant.name,
-          reason: 'The response patch caused no observable UI difference.',
-        });
+        skip('The response patch caused no observable UI difference.');
         flowLogger.verbose(`Response scenario "${variant.name}": no observable UI difference`);
         continue;
       }
@@ -351,6 +361,8 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       });
       responseVariantAudit.confirmed += 1;
       responseVariantAudit.confirmedScenarios.push(variant.name);
+      scenario.status = 'confirmed';
+      scenario.flowId = scenarioId;
       flowLogger.verbose(`Response scenario "${variant.name}" confirmed`);
     } catch (error) {
       await closeTrackedContexts(
@@ -358,10 +370,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         flowLogger,
         `flow ${flowIndex + 1} response variant ${variantIndex + 1} failure`,
       );
-      responseVariantAudit.skipped.push({
-        name: variant.name,
-        reason: (error as Error).message,
-      });
+      skip((error as Error).message);
       flowLogger.verbose(`Response scenario "${variant.name}": replay skipped`);
       flowLogger.debug('response_variant.failed', 'Response scenario replay failed', {
         name: variant.name,

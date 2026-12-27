@@ -5,6 +5,7 @@ import {
   buildExecutionReport,
   type ExecutionReport,
   type ReportFlow,
+  type ReportFlowTest,
   type ReportIssue,
   type ReportStep,
 } from '../report/contract.js';
@@ -12,6 +13,7 @@ import { renderHtmlReport } from '../report/html-report.js';
 import { buildCoverage } from '../report/coverage.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { actionLabel } from '../agent/action-labels.js';
+import { PERSONAS } from '../agent/personas.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
 
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
@@ -71,7 +73,12 @@ export function flowSimilarityKey(title: string): string {
     .trim();
 }
 
-function reportFlowsForRun(run: ExplorationRun, redactor: ExplorationBatch['redactor']): ReportFlow[] {
+/** `testOf` gives the generated test of one of the run's confirmed flows, by its position among them. */
+function reportFlowsForRun(
+  run: ExplorationRun,
+  redactor: ExplorationBatch['redactor'],
+  testOf: (confirmedIndex: number) => ReportFlowTest | undefined,
+): ReportFlow[] {
   const discovered = (run.discovery?.flows ?? []).map((flow, index): ReportFlow => {
     const entries = run.allEntries.filter((entry) => entry.flowIndex === index && entry.scenarioId === undefined);
     const finding = run.findings.find((candidate) => candidate.flowIndex === index);
@@ -89,6 +96,7 @@ function reportFlowsForRun(run: ExplorationRun, redactor: ExplorationBatch['reda
       steps: reportSteps(entries, 'Exploration action failed', redactor),
       replayFailure: run.replayFailures[index],
       finding,
+      test: testOf(run.confirmedFlows.findIndex((base) => base.origin !== 'derived' && base.sourceFlowIndex === index)),
     };
   });
   const derived = run.confirmedFlows
@@ -103,6 +111,7 @@ function reportFlowsForRun(run: ExplorationRun, redactor: ExplorationBatch['reda
       replayConfirmed: true,
       runtimeIssues: [],
       steps: reportSteps(flow.entries, 'Replay action failed', redactor),
+      test: testOf(run.confirmedFlows.indexOf(flow)),
     }));
   const firstBySimilarity = new Map<string, string>();
   return [...discovered, ...derived].map((flow) => {
@@ -124,6 +133,8 @@ export interface ReportGeneration {
   fixtures?: string;
   /** Positions, among the runs' confirmed flows in order, of the flows left out of the suite. */
   skippedFlowIndexes?: number[];
+  /** The generated tests; `flowIndex` is a position among the runs' confirmed flows, as above. */
+  tests?: Array<ReportFlowTest & { flowIndex: number }>;
   issues?: ReportIssue[];
 }
 
@@ -137,9 +148,11 @@ export function writeExecutionReport(
   // The flows passed to generation are the runs' confirmed flows one after the other, so a skipped flow's position
   // says which run it belonged to.
   const skippedPerRun = batch.runs.map(() => 0);
+  const runStarts: number[] = [];
   let runStart = 0;
   batch.runs.forEach((run, runIndex) => {
     const runEnd = runStart + run.confirmedFlows.length;
+    runStarts.push(runStart);
     skippedPerRun[runIndex] = (generation.skippedFlowIndexes ?? []).filter(
       (index) => index >= runStart && index < runEnd,
     ).length;
@@ -179,11 +192,14 @@ export function writeExecutionReport(
     ],
     runs: batch.runs.map((run, runIndex) => {
       const outcome = runOutcome(run);
+      const persona = run.args.personaName ? PERSONAS[run.args.personaName] : undefined;
       return {
         id: run.runId,
         name: run.runName,
         persona: run.args.personaName,
         personaIntent: outcome.personaIntent,
+        personaTitle: persona?.name,
+        personaSummary: persona?.summary,
         maxSteps: run.args.maxSteps,
         scope: run.args.scope,
         expectations: run.args.expectations,
@@ -194,7 +210,12 @@ export function writeExecutionReport(
         stopReason: outcome.stopReason,
         safety: run.safety,
         runtimeErrors: run.runtimeErrors,
-        flows: reportFlowsForRun(run, batch.redactor),
+        flows: reportFlowsForRun(run, batch.redactor, (confirmedIndex) => {
+          const test = generation.tests?.find(
+            (candidate) => confirmedIndex >= 0 && candidate.flowIndex === runStarts[runIndex]! + confirmedIndex,
+          );
+          return test && { title: test.title, code: test.code, skipped: test.skipped };
+        }),
         findings: run.findings,
         responseVariants: run.responseVariantAudits,
         error: run.error,

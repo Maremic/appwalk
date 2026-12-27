@@ -119,7 +119,7 @@ test('a problem in a completed journey is a suspicion, and a field with a new id
   assert.equal(json.summary.needsReview, 1, 'a suspicion is there to be looked at, replay-confirmed or not');
   assert.equal(code, 3, log);
   assert.ok(hasTests, 'a suspicion does not cost the flow its test');
-  assert.match(html, /Suspected problems to check \(1\)/);
+  assert.match(html, /To check by hand \(1\)/);
   assert.match(html, /The field keeps the old text after &lt;b&gt;adding&lt;\/b&gt;\./);
   assert.match(log, /1 suspected problem/);
 });

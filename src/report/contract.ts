@@ -140,6 +140,8 @@ export interface ReportFlow {
     summary: string;
     failure?: string;
   };
+  /** Set when a test was generated from the flow. */
+  test?: ReportFlowTest;
 }
 
 export interface ReportResponseVariantAudit {
@@ -156,6 +158,30 @@ export interface ReportResponseVariantAudit {
   confirmed: number;
   confirmedScenarios: string[];
   skipped: Array<{ name: string; reason: string }>;
+  /** Every scenario that was tried, in order, with what it changed in the captured response. */
+  scenarios: ReportResponseScenario[];
+}
+
+/** One response variant of a flow: the captured response it patched and what the page had to show for it. */
+export interface ReportResponseScenario {
+  name: string;
+  status: 'confirmed' | 'not_confirmed';
+  /** Why it was not confirmed. */
+  reason?: string;
+  method?: string;
+  url: string;
+  changes: Array<{ path: string; from?: unknown; to: unknown }>;
+  expectation: { assertion: string; locator?: string; value?: string };
+  /** The derived flow it became, when it was confirmed. */
+  flowId?: string;
+}
+
+/** The Playwright test generated from a flow. */
+export interface ReportFlowTest {
+  title: string;
+  code: string;
+  /** It is a `test.fixme`: it uses a value that had to be redacted and has to be filled in first. */
+  skipped: boolean;
 }
 
 export interface ReportIssue {
@@ -213,6 +239,10 @@ export interface ReportRun {
   name: string;
   persona?: string;
   personaIntent?: 'journey' | 'challenge';
+  /** The persona's full name, such as "Freddie, the Form Breaker". */
+  personaTitle?: string;
+  /** What the persona does, for the reader of the report. */
+  personaSummary?: string;
   maxSteps: number;
   scope?: string;
   expectations: string[];
@@ -296,6 +326,10 @@ export interface ExecutionReportInput {
     name: string;
     persona?: string;
     personaIntent?: 'journey' | 'challenge';
+    /** The persona's full name, such as "Freddie, the Form Breaker". */
+    personaTitle?: string;
+    /** What the persona does, for the reader of the report. */
+    personaSummary?: string;
     maxSteps: number;
     scope?: string;
     expectations: string[];
@@ -348,6 +382,8 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       name: run.name,
       persona: run.persona,
       personaIntent: run.personaIntent,
+      personaTitle: run.personaTitle,
+      personaSummary: run.personaSummary,
       maxSteps: run.maxSteps,
       scope: run.scope,
       expectations: run.expectations,

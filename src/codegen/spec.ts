@@ -92,6 +92,15 @@ export interface GeneratedSpecBundle {
   fileCopies: GeneratedSpecFileCopy[];
   /** Titles of the tests emitted as `test.fixme`, because they use a value that had to be redacted. */
   fixmeTests: string[];
+  /** The test of each flow, in the order the flows were passed in. */
+  tests: GeneratedTest[];
+}
+
+export interface GeneratedTest {
+  title: string;
+  code: string;
+  /** Emitted as `test.fixme`. */
+  skipped: boolean;
 }
 
 /**
@@ -902,6 +911,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   }
   const usedTitles = new Set<string>();
   const fixmeTests: string[] = [];
+  const tests: GeneratedTest[] = [];
   const units: Array<{ session?: string; code: string }> = [];
   for (const [index, flow] of flows.entries()) {
     // A repeated title is numbered: the flow's summary describes one run and stays in the report.
@@ -912,10 +922,13 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       testTitle = `${titleRoot} (${suffix++})`;
     }
     usedTitles.add(testTitle);
-    if (usesRedactedValue(flow)) fixmeTests.push(testTitle);
+    const skipped = usesRedactedValue(flow);
+    if (skipped) fixmeTests.push(testTitle);
+    const code = flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index]);
+    tests.push({ title: testTitle, code, skipped });
     units.push({
       session: sessionAccounts.includes(accountNameOf(flow)) ? accountNameOf(flow) : undefined,
-      code: flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index]),
+      code,
     });
   }
   // Tests of an account with a stored session are gathered under one block that sets it; the others stand alone.
@@ -925,8 +938,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       parts.push(unit.code);
     } else if (!emittedSessions.has(unit.session)) {
       emittedSessions.add(unit.session);
-      const tests = units.filter((other) => other.session === unit.session).map((other) => other.code);
-      parts.push(sessionBlock(options, unit.session, tests));
+      const sessionTests = units.filter((other) => other.session === unit.session).map((other) => other.code);
+      parts.push(sessionBlock(options, unit.session, sessionTests));
     }
   }
 
@@ -949,6 +962,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     ],
     fileCopies: uploadCopies,
     fixmeTests,
+    tests,
   };
 }
 

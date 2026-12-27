@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyResponseVariant,
+  describeResponseVariant,
   extractResponseFixtures,
   parseResponseVariantsDetailed,
   selectFixture,
@@ -317,4 +318,31 @@ test('captures JSON from the origins the run allows, not from another site', () 
     extractResponseFixtures(entries, origins).map((fixture) => fixture.url),
     ['https://api.example.test/products'],
   );
+});
+
+test('a variant is described with the values it replaces, from the response its selector names', () => {
+  const fixtures = [
+    { method: 'GET', url: apiUrl, occurrence: 1, status: 200, body: { status: 'pending', items: [{ quantity: 1 }] } },
+    { method: 'GET', url: apiUrl, occurrence: 2, status: 200, body: { status: 'shipped', items: [{ quantity: 2 }] } },
+  ];
+  const variant = {
+    name: 'Cancelled',
+    sourceUrl: apiUrl,
+    sourceOccurrence: 2,
+    patches: [
+      { path: '$.status', value: 'cancelled' },
+      { path: '$.items[0].quantity', value: 0 },
+      { path: '$.missing', value: true },
+    ],
+    expectation: { assertion: 'visible' as const, locator: 'role=status' },
+  };
+  assert.deepEqual(describeResponseVariant(fixtures, variant), {
+    method: 'GET',
+    url: apiUrl,
+    changes: [
+      { path: '$.status', from: 'shipped', to: 'cancelled' },
+      { path: '$.items[0].quantity', from: 2, to: 0 },
+      { path: '$.missing', to: true },
+    ],
+  });
 });

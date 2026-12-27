@@ -515,6 +515,7 @@ async function exploreAndVerify(
               confirmed: 0,
               confirmedScenarios: [],
               skipped: [],
+              scenarios: [],
             };
             responseVariantAudits.push(responseVariantAudit);
 
