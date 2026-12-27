@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
@@ -45,7 +45,7 @@ export interface ExpectationCheck {
   expectedCount?: number;
 }
 
-type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail'>;
+type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail' | 'matchedText'>;
 
 /** Why a check cannot be evaluated as given, or undefined when it has what its assertion needs. */
 function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): string | undefined {
@@ -126,6 +126,16 @@ function inapplicableReason(failure: { message?: unknown }): string | undefined 
   return typeof failure.message === 'string' ? /^Error: (.+)$/m.exec(failure.message)?.[1]?.trim() : undefined;
 }
 
+const MAX_MATCHED_TEXTS = 20;
+const MAX_MATCHED_TEXT_CHARS = 500;
+
+/** What the elements of a check say. Only a note on the check, so an element that is already gone leaves it out. */
+async function textOf(locator: Locator, count: number): Promise<string[] | undefined> {
+  if (count > MAX_MATCHED_TEXTS) return undefined;
+  const texts = await locator.allInnerTexts().catch(() => undefined);
+  return texts?.map((text) => text.slice(0, MAX_MATCHED_TEXT_CHARS));
+}
+
 async function evaluateCheck(
   page: Page,
   check: ExpectationCheck,
@@ -171,8 +181,12 @@ async function evaluateCheck(
   try {
     // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
     await run.call(assertionTarget, ...matcherArguments(check, matcher), { timeout: Math.max(1, timeoutMs) });
-    await countNow();
-    return { status: 'met', detail: outcomeDetail(check, true, undefined) };
+    const present = await countNow();
+    return {
+      status: 'met',
+      detail: outcomeDetail(check, true, undefined),
+      ...(locator && present > 0 ? { matchedText: await textOf(locator, present) } : {}),
+    };
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
@@ -203,9 +217,10 @@ export async function verifyExpectation(
   const { expectationIndex, assertion, locator: locatorInput, value, expectedCount } = check;
   let status: ExpectationObservation['status'] = 'unknown';
   let detail = 'No reliable observable signal was supplied.';
+  let matchedText: string[] | undefined;
   try {
     const outcome = await evaluateCheck(page, check, pollTimeoutMs, requirePriorPresence);
-    if (outcome) ({ status, detail } = outcome);
+    if (outcome) ({ status, detail, matchedText } = outcome);
   } catch (error) {
     status = 'unknown';
     detail = `Could not evaluate the signal: ${(error as Error).message}`;
@@ -214,7 +229,16 @@ export async function verifyExpectation(
   const result = await toStepResult(page);
   return {
     ...result,
-    expectation: { expectationIndex, status, assertion, locator: locatorInput, value, expectedCount, detail },
+    expectation: {
+      expectationIndex,
+      status,
+      assertion,
+      locator: locatorInput,
+      value,
+      expectedCount,
+      ...(matchedText ? { matchedText } : {}),
+      detail,
+    },
   };
 }
 

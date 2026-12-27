@@ -176,6 +176,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'startIndex',
         'endIndex',
         'startUrl',
+        'ownNames',
         'responseFixtures',
         'origin',
         'sourceFlowId',
@@ -205,6 +206,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     enumValue(item, 'origin', flowPath, new Set(['discovered', 'derived']), issues);
     optionalInteger(item, 'sourceFlowId', flowPath, issues, 1);
     optionalString(item, 'scenarioId', flowPath, issues);
+    if (has(item, 'ownNames')) validateStringArray(item.ownNames, `${flowPath}.ownNames`, issues);
     if (has(item, 'responseFixtures')) {
       const fixtures = arrayAt(item.responseFixtures, `${flowPath}.responseFixtures`, issues);
       fixtures?.forEach((fixture, fixtureIndex) =>

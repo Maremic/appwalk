@@ -31,6 +31,8 @@ export interface DiscoveryManifestFlow {
   startIndex: number;
   endIndex: number;
   startUrl: string;
+  /** Names the flow gave to records it created (see `findOwnNames`); its test makes them new on every run. */
+  ownNames?: string[];
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
   sourceFlowId?: number;
@@ -141,6 +143,7 @@ export function flowsFromManifest(
       title: flow.title,
       entries: flowEntries,
       startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl),
+      ownNames: flow.ownNames,
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),

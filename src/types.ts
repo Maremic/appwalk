@@ -21,6 +21,8 @@ export interface ExpectationObservation {
   locator?: string;
   value?: string;
   expectedCount?: number;
+  /** What each element of a met check said, for a check that an element is there: which record it was about. */
+  matchedText?: string[];
   detail: string;
 }
 

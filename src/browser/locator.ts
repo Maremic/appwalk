@@ -1,5 +1,5 @@
 import type { FrameLocator, Locator, Page } from 'playwright';
-import { parseTextLocator } from '../locator-syntax.js';
+import { parseTextFilter, parseTextLocator } from '../locator-syntax.js';
 
 type LocatorRoot = Page | FrameLocator;
 
@@ -17,6 +17,8 @@ function resolveOnRoot(root: LocatorRoot, locator: string): Locator {
 
 /** Resolves Appwalk's locator syntax, including an optional iframe prefix. */
 export function resolveLocator(page: Page, locator: string): Locator {
+  const filter = parseTextFilter(locator);
+  if (filter.hasText !== undefined) return resolveLocator(page, filter.locator).filter({ hasText: filter.hasText });
   const separator = locator.indexOf(' >> ');
   if (locator.startsWith('frame=') && separator > 'frame='.length) {
     const frameSelector = locator.slice('frame='.length, separator);

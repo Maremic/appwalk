@@ -13,6 +13,8 @@ import { installDestructiveActionGuard } from '../safety/guard.js';
 import type { ToolCall } from '../providers/provider.js';
 import { replay, type ReplayResult } from '../verify/replay.js';
 import type { Logger } from '../logging/logger.js';
+import { resolveAuthMethod } from '../auth-method.js';
+import type { NamedStep } from '../verify/own-names.js';
 import { Redactor } from '../security/redaction.js';
 import {
   attachCrashDetection,
@@ -43,6 +45,8 @@ export interface ReplayExecutionInput {
   uploadInputs: UploadInputPolicy;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
+  /** Set when a flow ended the session the baseline holds: the replay then signs in itself (see `endsSession`). */
+  signInAgain?: boolean;
   getSafetyBlockCount: () => number;
   navigateOrLogin: (
     page: Page,
@@ -61,6 +65,22 @@ export interface ReplayExecutionResult {
   replayBrowser: Browser;
   replayResult: ReplayResult;
   replayRecorder: EvidenceRecorder;
+}
+
+const SIGN_OUT_URL = /\/(?:log|sign)[-_]?(?:out|off)(?:[/?#.]|$)/i;
+
+/**
+ * Whether a flow signed out. The application then ends the session on the server too, so the storage every flow starts
+ * from no longer signs anyone in, for the flows replayed after it and for those explored before it alike.
+ */
+export function endsSession(steps: readonly NamedStep[]): boolean {
+  return steps.some(
+    (step) =>
+      !step.error &&
+      (step.network ?? []).some(
+        (entry) => SIGN_OUT_URL.test(entry.url) && entry.status !== undefined && entry.status < 400,
+      ),
+  );
 }
 
 /** Owns the browser mechanics of one clean replay. Reporting and response variants consume its
@@ -85,9 +105,14 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     trackedContexts,
     browsers,
   } = input;
+  const signsIn =
+    flowIndex === 0 ||
+    (input.signInAgain === true &&
+      resolveAuthMethod({ storageState: args.storageStatePath, email: args.email, password: args.password }) ===
+        'credentials');
   // The first flow re-runs the real setup (login or supplied session), which proves a clean browser can get
   // in at all. Every later flow starts from that setup's baseline, exactly as it did in exploration.
-  const flowStorageState = flowIndex > 0 ? baselineStorageState : args.storageStatePath;
+  const flowStorageState = signsIn ? args.storageStatePath : baselineStorageState;
   let replayRecorder: EvidenceRecorder | undefined;
   let runtimeServicesReady = false;
   let traceSession: TraceSession | undefined;
@@ -117,13 +142,8 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   let replayResult: ReplayResult | undefined;
   let replayBrowser = initialBrowser;
   try {
-    await navigateOrLogin(
-      replayPage,
-      args,
-      flowIndex > 0,
-      flowIndex > 0 && flow.startUrl ? flow.startUrl : args.url,
-      flowLogger,
-    );
+    await navigateOrLogin(replayPage, args, !signsIn, !signsIn && flow.startUrl ? flow.startUrl : args.url, flowLogger);
+    if (signsIn && flowIndex > 0 && flow.startUrl) await replayPage.goto(flow.startUrl);
     replayRecorder = new EvidenceRecorder(replayContext, flowLogger, { redactor });
     setActiveRecorder(replayRecorder);
     if (args.trace) {

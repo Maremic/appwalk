@@ -36,6 +36,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         startIndex: flow.startIndex,
         endIndex: flow.endIndex,
         startUrl: flow.startUrl,
+        ownNames: confirmed?.ownNames,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',
         finding: manifestFinding(run.findings.find((finding) => finding.flowIndex === runFlowIndex)),

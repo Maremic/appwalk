@@ -23,6 +23,8 @@ import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/up
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
+import { FRESH, withFreshNames } from '../verify/own-names.js';
+import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
 import { EXPECTATION_MATCHERS } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
@@ -57,6 +59,9 @@ export interface FlowEntries {
   entries: EvidenceEntry[];
   /** URL captured at the flow's starting point, when it differs from the global CLI URL. */
   startUrl?: string;
+  /** Names the flow gave to records it created (see `findOwnNames`). Its test makes them new on every run; a derived
+   * flow has none, since the captured responses it runs on hold the names used while exploring. */
+  ownNames?: string[];
   /** Observed JSON responses to replay deterministically before the flow starts. */
   responseFixtures?: ResponseFixture[];
   /** Stable identity of the baseline fixture set shared by this flow and its variants. */
@@ -474,7 +479,7 @@ function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
   return successLines(accessibilityTreeOf(last.snapshot))
     .filter((line) => !earlier?.has(line))
     .map(treeLineText)
-    .find((text): text is string => Boolean(text));
+    .find((text): text is string => Boolean(text) && !containsRedactedValue(text!));
 }
 
 function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
@@ -483,11 +488,13 @@ function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
 
   const confirmation = newConfirmationText(entries);
   if (confirmation) {
-    return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation))}'));`;
+    // The snapshot puts a space between two elements (a title and its message) that the page's own text may run together.
+    return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation).replace(/ +/g, '\\s*'))}'));`;
   }
 
   const headingText = firstHeadingName(lastWithResult.result.snapshot);
-  if (headingText !== undefined) {
+  // A heading that names the signed-in user is recorded with that name blanked, which the real page never shows.
+  if (headingText !== undefined && !containsRedactedValue(headingText)) {
     // exact: true matters here specifically: getByRole's default name match is a case-insensitive
     // substring, and this heading text is often the literal search keyword just typed — which is
     // then guaranteed to also appear inside every individual result's own title on that same page,
@@ -582,9 +589,8 @@ function flowToTest(
 ): string {
   const accountName = accountNameOf(flow);
   const account = accountOf(options, flow);
-  const toolCalls = flow.entries.filter(
-    (entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete',
-  );
+  const entries = withFreshNames(flow.entries, flow.ownNames ?? []);
+  const toolCalls = entries.filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete');
   // The evidence is a file; a step that sends the test to an address the run was never allowed to reach is refused
   // here, with the same policy the run applied, so a flow the run confirmed never fails to generate for it.
   const originPolicy = createOriginPolicy(options.url, options.allowedOrigins);
@@ -637,14 +643,15 @@ function flowToTest(
   const testHeader = usesRedactedValue(flow)
     ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
     : 'test';
-  const assertion = findConfirmationAssertion(flow.entries);
+  const assertion = findConfirmationAssertion(entries);
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.
   const finalAssertion = assertion && bodyLines.includes(assertion) ? null : assertion;
   const body = [...bodyLines, finalAssertion]
     .filter((line): line is string => line !== null)
-    .map((line) => `  ${line}`)
+    .map((line) => `  ${useUniqueVariable(line)}`)
     .join('\n');
+  const uniqueSetup = bodyLines.some((line) => line.includes(FRESH)) ? UNIQUE_VARIABLE : [];
 
   // `openInNewTab`/`reopenBrowser` need the `browser` fixture to open a fresh context from; `openTab`
   // only needs `page.context()`, since it stays in the same context. Every other action only ever
@@ -678,6 +685,7 @@ function flowToTest(
       .map((line) => `  ${line}`)
       .join('\n');
     const setupLines = [
+      ...uniqueSetup,
       ...tabRegistrySetup,
       ...(fixtureScenario
         ? [`await installFixtures(page.context(), loadScenario('${escapeJsString(fixtureScenario)}'));`]
@@ -699,6 +707,7 @@ ${indentedBody}
   }
 
   const setup = [
+    ...uniqueSetup,
     ...tabRegistrySetup,
     ...(fixtureScenario
       ? [
