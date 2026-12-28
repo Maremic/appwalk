@@ -470,3 +470,39 @@ test('the test of a flow that reports a problem fails while the application has 
   assert.match(broken.output, /toHaveCount/);
   assert.equal(fixed.status, 0, fixed.output);
 });
+
+test('copy buttons work in generated tests, whichever context they run in', async () => {
+  const copy = (url: string) => [
+    entry('click', { locator: 'role=button' }),
+    {
+      ...entry('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'text="Copied"' }),
+      result: {
+        url,
+        snapshot: '',
+        expectation: {
+          expectationIndex: 1,
+          status: 'met',
+          assertion: 'visible',
+          locator: 'text="Copied"',
+          detail: '',
+        },
+      },
+    } as EvidenceEntry,
+  ];
+  const run = await runGeneratedSuite(
+    (url) => [
+      { name: 'Copies', entries: copy(url) },
+      { name: 'Copies on a phone', devicePreset: 'iPhone 13', entries: copy(url) },
+      { name: 'Copies in a second tab', entries: [entry('openInNewTab'), ...copy(url)] },
+    ],
+    '',
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<button onclick="navigator.clipboard.writeText('link').then(() => (this.textContent = 'Copied'))">Copy</button>`,
+      );
+    },
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /3 passed/);
+});

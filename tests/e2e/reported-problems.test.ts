@@ -22,6 +22,11 @@ function application() {
         `<main><h1>Fare</h1><button onclick="document.querySelector('ul').innerHTML += '<li>Held fare</li>'">Hold</button><ul></ul></main>`,
       );
     }
+    if (req.url === '/share') {
+      return res.end(
+        `<main><h1>Share</h1><button onclick="navigator.clipboard.writeText('link').then(() => (this.textContent = 'Copied'), () => (this.textContent = 'Not copied'))">Copy</button></main>`,
+      );
+    }
     loads += 1;
     const id = `note-${(0x5f3a9c1b7 + loads * 7919).toString(36)}q7x`;
     return res.end(
@@ -179,4 +184,19 @@ test('a problem shown only by a check that failed is replayed, and gets a test t
   assert.equal(json.findings[0].status, 'suspected', log);
   assert.equal(json.summary.replayConfirmed, 1, log);
   assert.match(tests!, /navigation.*\.toBeVisible\(/);
+});
+
+test('a copy button works in the run as it does for a user', async () => {
+  const { json, log } = await report(
+    'noah',
+    (base) => [
+      call('navigate', { url: `${base}/share` }),
+      call('click', { locator: 'role=button' }),
+      call('waitFor', { locator: 'text="Copied"' }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'text="Copied"' }),
+      call('flowComplete', { title: 'Copy the link', summary: 'Copied the link.', outcome: 'as_expected' }),
+    ],
+    4,
+  );
+  assert.equal(json.summary.replayConfirmed, 1, log);
 });

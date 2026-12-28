@@ -582,6 +582,10 @@ function usesRedactedValue(flow: FlowEntries): boolean {
   );
 }
 
+/** Copy buttons work in the run that found the flow (see `createBrowserLifecycle`), so they have to work in its test. */
+const ALLOW_COPYING = `// Lets copy buttons work: an automated Chromium refuses to write to the clipboard.
+test.use({ permissions: ({ browserName }, use) => use(browserName === 'chromium' ? ['clipboard-write'] : undefined) });`;
+
 /** The tests of one account that signs in with a stored session, inside the block that sets that session. */
 function sessionBlock(options: CodegenOptions, account: string, tests: string[]): string {
   return [
@@ -944,6 +948,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     parts.push("import { fileURLToPath } from 'node:url';");
     parts.push('const generatedSuiteDirectory = dirname(fileURLToPath(import.meta.url));');
   }
+  parts.push(ALLOW_COPYING);
   const usedTitles = new Set<string>();
   const fixmeTests: string[] = [];
   const tests: GeneratedTest[] = [];

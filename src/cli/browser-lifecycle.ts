@@ -199,7 +199,12 @@ export interface BrowserLifecycleOptions {
  */
 export function createBrowserLifecycle(options: BrowserLifecycleOptions): BrowserLifecycle {
   const browserType = resolveBrowserType(options.browserEngine);
-  const contextOptions = deviceContextOptions(options.persona);
+  const contextOptions = {
+    ...deviceContextOptions(options.persona),
+    // An automated Chromium refuses to copy, which a user's browser allows on a click: every copy button would seem
+    // broken. The other engines need no permission and do not know this one.
+    ...(options.browserEngine === 'chromium' ? { permissions: ['clipboard-write'] } : {}),
+  };
   return {
     launchBrowser: () => options.browsers.launch(browserType),
     createContext: (browser, storageState) =>
