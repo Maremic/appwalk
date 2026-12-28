@@ -24,8 +24,11 @@ export interface Persona {
    * whole run rather than through a tool call. Carried into replay and into generated tests so
    * they reproduce the same device, not a bare viewport on an otherwise-desktop context. */
   devicePreset?: string;
-  /** Explores as a signed-in user, so without a login it has nothing to do. */
-  needsLogin?: boolean;
+  /** `required`: explores as a signed-in user, so without a login it has nothing to do. `never`: starts signed out even
+   * when a login is given, because it tests what a visitor can reach or makes an account of its own. */
+  login?: 'required' | 'never';
+  /** Is never shown a screenshot, also when the run takes them: it stands for people who do not see the page. */
+  withoutScreenshots?: boolean;
 }
 
 /** Personas that look for the same kind of problem. A persona belongs to the group whose question it answers. */

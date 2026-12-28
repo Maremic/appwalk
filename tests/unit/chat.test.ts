@@ -52,12 +52,13 @@ test('a login is used, taken from the environment when it is there, and never sh
     url: SHOP,
     auth: { email: 'buyer@shop.test', password: '${CHAT_TEST_PASSWORD}' },
     accounts: { seller: { email: 'seller@shop.test', password: 'other-secret' } },
-    runs: [{ persona: 'rosa' }, { persona: 'iris', account: 'seller' }],
+    runs: [{ persona: 'rosa' }, { persona: 'iris', account: 'seller' }, { persona: 'logan' }],
   };
   const args = planWalk(settings);
   assert.equal(args.password, 'hunter-two');
   const shown = describeSetup(args, settings);
-  assert.match(shown, /Signs in as: buyer@shop\.test\n[\s\S]*Iris[^\n]*signed in as seller@shop\.test/);
+  assert.match(shown, /Signs in as: buyer@shop\.test\n[\s\S]*Iris[^\n]*signs in as seller@shop\.test/);
+  assert.match(shown, /Logan[^\n]*signs in as nobody/);
   assert.doesNotMatch(shown, /hunter-two|other-secret/);
   assert.throws(() => planWalk({ ...settings, auth: { email: 'x', password: '${NOT_SET_HERE}' } }), /is not set/);
 });

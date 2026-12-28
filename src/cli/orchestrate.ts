@@ -1,7 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LoopResult } from '../agent/loop.js';
-import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
+import { usualAccountOf } from '../agent/personas.js';
+import { accountsOf } from '../accounts.js';
 import { PROVIDER_API_KEY_ENV, providerApiKey, type ProviderName, type RunConfig } from '../config.js';
 import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssue } from '../evidence/log.js';
 import { Redactor } from '../security/redaction.js';
@@ -166,7 +167,8 @@ export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: stri
   return configuredRuns.map((run, index) => {
     // The run signs in as one whole account (a login or a session), never as a mix of fields from two: the config
     // was validated so that the name exists.
-    const accountName = run.account ?? DEFAULT_ACCOUNT;
+    const personaName = run.persona ?? args.personaName;
+    const accountName = run.account ?? usualAccountOf(personaName);
     const account = accounts[accountName]!;
     return {
       id: `run-${index + 1}`,
@@ -174,7 +176,7 @@ export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: stri
       args: {
         ...args,
         runs: undefined,
-        personaName: run.persona ?? args.personaName,
+        personaName,
         maxSteps: run.maxSteps ?? args.maxSteps,
         scope: run.scope ?? args.scope,
         expectations: run.expect !== undefined ? run.expect : args.expectations,

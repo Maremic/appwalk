@@ -41,7 +41,7 @@ Use the existing state as you find it. Before changing anything, inspect the ini
 
 Do not reset application state or manufacture history merely to make the persona fit. If the target application genuinely gives you a fresh account with no retained history, inspect that honestly and complete the most meaningful regular-user path available. You are done once you have tested a returning-user workflow or established that no persistent account/history surface exists, then call \`flowComplete\` and summarize what prior state you found, how you used it, and whether the application handled the returning-user path cleanly.`,
       verificationMode: 'completion',
-      needsLogin: true,
+      login: 'required',
     },
   },
 };

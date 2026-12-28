@@ -182,14 +182,18 @@ export class Exploration {
 
   /** Built once: the upload directory is user-owned input, not something the run changes. */
   private systemPrompt(): string {
-    const { maxSteps, captureScreenshots, persona, scope, expectations, uploadInputs } = this.options;
+    const { maxSteps, persona, scope, expectations, uploadInputs } = this.options;
     // Only a persona that uploads by its brief is offered the sample files; the user's own go to everyone.
     const uploads = uploadInputs?.list({ withSamples: persona?.coreActionTypes?.includes('uploadFile') });
-    return buildSystemPrompt(maxSteps, Boolean(captureScreenshots), persona, scope, expectations, uploads);
+    return buildSystemPrompt(maxSteps, this.showsScreenshots(), persona, scope, expectations, uploads);
+  }
+
+  private showsScreenshots(): boolean {
+    return Boolean(this.options.captureScreenshots) && !this.options.persona?.withoutScreenshots;
   }
 
   private async screenshot(): Promise<string | undefined> {
-    return this.options.captureScreenshots ? captureScreenshot(this.page, { maskInputs: true }) : undefined;
+    return this.showsScreenshots() ? captureScreenshot(this.page, { maskInputs: true }) : undefined;
   }
 
   private startContext(

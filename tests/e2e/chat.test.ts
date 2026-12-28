@@ -180,6 +180,15 @@ describe('appwalk chat', { concurrency: true }, () => {
     });
   });
 
+  test('a persona that stands for people who do not see the page gets no pictures', async () => {
+    await withChat(async ({ site, run }) => {
+      await run('prepare', JSON.stringify({ url: `${site}/`, runs: [{ persona: 'sam' }], screenshots: true }));
+      const { text } = await run('start');
+      assert.match(text, /has it read aloud[\s\S]*Open order/);
+      assert.doesNotMatch(text, /Picture of the page/);
+    });
+  });
+
   test('two chats on one computer have a walk each', async () => {
     await withChat(async ({ site, call }) => {
       const prepare = async (persona: string, ...walk: string[]) => {

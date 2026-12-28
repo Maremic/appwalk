@@ -41,6 +41,19 @@ test('each run is generated as the account it was explored under, by both run an
   assert.deepEqual(loginsByTest(generateSpec), expected);
 });
 
+test('the tests of a run without a login stay signed out next to those that sign in', () => {
+  const { runSpec, generateSpec, manifest } = generateBothWays({
+    runs: 2,
+    accounts: ACCOUNTS,
+    runAccounts: ['alice', 'nobody'],
+    generateWithConfig: true,
+  });
+  const expected = { 'run-1 flow 1': 'alice', 'run-2 flow 1': undefined };
+  assert.deepEqual(loginsByTest(runSpec), expected);
+  assert.deepEqual(loginsByTest(generateSpec), expected);
+  assert.equal(manifest.runs[1]?.auth, 'anonymous');
+});
+
 test('the credentials file holds every account and nothing else is written with a password', () => {
   const { runSecrets, generateSecrets, manifestText, runSpec, generateSpec } = generateBothWays({
     runs: 2,

@@ -1,5 +1,5 @@
 import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
-import { PERSONAS } from '../agent/personas.js';
+import { PERSONAS, usualAccountOf } from '../agent/personas.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import type { CliArgs } from '../cli/args.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
@@ -73,8 +73,8 @@ export function planWalk(settings: Record<string, unknown>): CliArgs {
 
 /** Some personas need a login from the user first. */
 function assertPersonasReady(args: CliArgs): void {
-  for (const { persona = '', account = DEFAULT_ACCOUNT } of args.runs ?? []) {
-    if (PERSONAS[persona]?.needsLogin && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
+  for (const { persona = '', account = usualAccountOf(persona) } of args.runs ?? []) {
+    if (PERSONAS[persona]?.login === 'required' && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
       throw new Error(`${PERSONAS[persona].name} needs a login. Ask the user for one, as the guide says.`);
     }
   }
@@ -113,8 +113,9 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     line('Report and tests', args.output, 'output'),
     'Personas, in this order:',
     ...runs.map((run, index) => {
+      const account = run.account ?? usualAccountOf(run.persona);
       const own = [
-        ...(run.account === undefined ? [] : [`signed in as ${describeLogin(args, run.account)}`]),
+        ...(account === DEFAULT_ACCOUNT ? [] : [`signs in as ${describeLogin(args, account)}`]),
         ...(run.maxSteps === undefined ? [] : [`${run.maxSteps} actions`]),
         ...(run.scope === undefined ? [] : [`scope: ${run.scope}`]),
         ...(run.expect === undefined ? [] : [`to verify: ${run.expect.join('; ') || 'nothing in particular'}`]),

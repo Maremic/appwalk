@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT, NOBODY } from '../accounts.js';
 import { ACCESS } from './personas/access.js';
 import { CORRECTNESS } from './personas/correctness.js';
 import { DEVICES_AND_ACCESSIBILITY } from './personas/devices.js';
@@ -24,4 +25,9 @@ export const PERSONAS: Record<string, Persona> = Object.assign({}, ...PERSONA_GR
 /** The group a built-in persona belongs to. */
 export function personaGroupOf(key: string): PersonaGroup | undefined {
   return PERSONA_GROUPS.find((group) => Object.hasOwn(group.personas, key));
+}
+
+/** The account of a run that names none. */
+export function usualAccountOf(persona: string | undefined): string {
+  return PERSONAS[persona ?? '']?.login === 'never' ? NOBODY : DEFAULT_ACCOUNT;
 }
