@@ -147,7 +147,8 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match(text, /## Confirmed problems\nNone\.[\s\S]*Open an order: works, and worked again/);
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       assert.match(readFileSync(report, 'utf8'), /Open an order/);
-      assert.match(text, /1 Playwright test\(s\)/);
+      assert.match(text, /give them the original report\.html/i);
+      assert.match(text, /Tests to offer: 1 Playwright test\(s\)/);
       assert.ok(existsSync(join(dirname(report), 'discovered.spec.ts')));
       assert.equal((await run('look')).text, text, 'the result stays after the walk has ended');
     });

@@ -10,7 +10,9 @@ Write to the assistant, on the web or on a phone:
 Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test https://your-app.example
 ```
 
-It reads from the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer and gives you the problems, the steps to repeat them, and the report.
+It reads from the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer.
+
+At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: no setting was needed when this was tried.

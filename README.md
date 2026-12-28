@@ -27,6 +27,8 @@ Test https://your-app.example with the npm package @kubstack/appwalk.
 Start by running: npx -y @kubstack/appwalk chat
 ```
 
+At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file. If the file is missing, ask for it.
+
 **In your terminal**, with OpenAI, Anthropic, Gemini, Grok or Ollama:
 
 ```bash

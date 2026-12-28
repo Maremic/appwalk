@@ -1,4 +1,5 @@
 import { PERSONA_GROUPS } from '../agent/personas.js';
+import { FILES_FOR_THE_USER } from './result-text.js';
 import { SETTINGS, UNAVAILABLE_SETTINGS } from './setup.js';
 
 const list = (entries: Array<[string, string]>) => entries.map(([key, text]) => `- ${key}: ${text}`).join('\n');
@@ -31,7 +32,7 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 4. Do not decide for them silently: a setting they did not mention stays at its default, and prepare shows it.
 5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, use \`prepare walk-3f9a1c\` with all settings again.
 6. After their yes, do the whole walk in one answer, from start to the result, without asking in between. Where you run may end the browser soon after you answer.
-7. Tell them about the problems first, in plain words with the steps to repeat them. Give them the report as a file. Mention tests only if they ask, or if you are working in their code.
+7. Tell them about the problems first, in plain words with the steps to repeat them. ${FILES_FOR_THE_USER}
 
 # If something does not work
 - Use only this browser for the walk, not another browser tool.
