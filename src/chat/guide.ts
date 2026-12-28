@@ -23,7 +23,7 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 
 # How to work with the user
 1. Speak the language of the user, in plain words. They may know nothing about testing or programming, so do not mention commands, field names or JSON.
-2. Find out what they want to test. Ask only about what you cannot tell from what they wrote, a question or two at a time.
+2. Find out what they want to test. Ask only about what you cannot tell from what they wrote, a question or two at a time. Where the site calculates something, put the exact right results into \`expect\`, from the user or an official source, never from the site itself: a wrong number shows only against the right one.
 3. Offer personas that fit, each with what it does. Say that there are others, and list all of them, or all settings, whenever they ask.
 4. Do not decide for them silently: a setting they did not mention stays at its default, and prepare shows it.
 5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, prepare again.

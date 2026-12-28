@@ -4,6 +4,7 @@ import type { Persona } from '../agent/personas.js';
 import { verificationModesFor } from '../agent/verification.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
+import { openStartPage } from '../browser/open-page.js';
 import type { FlowResult } from '../agent/loop.js';
 import type { CliArgs } from './args.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
@@ -154,7 +155,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
         !signsIn && flow.startUrl ? flow.startUrl : args.url,
         flowLogger,
       );
-      if (signsIn && flowIndex > 0 && flow.startUrl) await replayPage.goto(flow.startUrl);
+      if (signsIn && flowIndex > 0 && flow.startUrl) await openStartPage(replayPage, flow.startUrl);
     } catch (error) {
       throw new SessionStartError((error as Error).message, { cause: error });
     }

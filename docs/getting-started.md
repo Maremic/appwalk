@@ -107,7 +107,7 @@ npx @kubstack/appwalk run https://your-app.example \
   --expect "The saved notification preference is visible after returning to the settings page"
 ```
 
-An expectation describes a user-visible condition inside the scope. `--expect` requires `--scope`, and the flag can be repeated.
+An expectation describes a user-visible condition inside the scope. `--expect` requires `--scope`, and the flag can be repeated. Write exact results where you know them ("a single filer with an income of $15,000 gets a credit of $347"): a page that calculates wrong gives no other sign, and a failed check of your expectation, repeated by replay, makes the problem the persona reports a confirmed one.
 
 ## First-run checklist
 

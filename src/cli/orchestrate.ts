@@ -60,6 +60,8 @@ export interface RunDriver {
   /** Proposes response scenarios in place of the model. */
   planner: LlmProvider;
   launchOptions?: LaunchOptions;
+  /** Told when a run ended by an error, so that whoever decides the steps knows why the next one starts. */
+  runFailed?: (persona: string, reason: string) => void;
 }
 
 export interface ExplorationBatch {
@@ -296,12 +298,14 @@ export async function exploreRuns(
                     : 'exploration ended before the next flow was completed';
           batchRunLogger.warn(`Coverage incomplete: ${reason}`);
         }
+        if (run.discovery?.error) driver?.runFailed?.(personaLabel, redactor.text(run.discovery.error));
         return run;
       } catch (error) {
         // Whatever the cancellation interrupted (browser launch, login, a provider call) is not this run's failure.
         if (signal?.aborted) return emptyRun({ cancelled: true });
         const message = error instanceof Error ? error.message : String(error);
         batchRunLogger.error(`Persona failed: ${message}`);
+        driver?.runFailed?.(personaLabel, redactor.text(message));
         return emptyRun({ error: redactor.text(message) });
       }
     },

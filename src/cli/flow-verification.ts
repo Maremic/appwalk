@@ -27,6 +27,7 @@ import {
   hasMinimumChallengeEvidence,
   replayFailureOf,
   selectFlowsForReplay,
+  contradictsUserExpectation,
   suspectedFindings,
   unconfirmedFindingReason,
   unconfirmedFlowReason,
@@ -180,8 +181,13 @@ export class FlowVerification {
     // An unverified challenge flow is replayed for the problem it may show: the application did not meet its condition.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
     const problemConfirmed = findingCandidate && this.confirmsFinding(replay, result, recorder);
+    const expectationBroken =
+      flow.problem !== undefined &&
+      result.reproduced &&
+      contradictsUserExpectation(expectedObservations(renamed.steps), this.session.args.expectations);
     const faults = this.repeatedFaults(flow, index, result);
-    if (problemConfirmed || faults.length > 0) this.addConfirmedFinding(replay, faults, problemConfirmed);
+    if (problemConfirmed || expectationBroken || faults.length > 0)
+      this.addConfirmedFinding(replay, faults, problemConfirmed || expectationBroken);
     if (problemConfirmed) return;
     if (!result.reproduced) {
       if (faults.length > 0) return;

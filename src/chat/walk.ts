@@ -119,7 +119,12 @@ export class Walk {
     const execution = createExecutionDirectory(planned.output);
     const args = { ...planned, output: execution.path };
     this.directory = resolve(execution.path);
-    const driver = { nextAgent: () => this.agent.nextRun(), planner: this.agent.planner, launchOptions };
+    const driver = {
+      nextAgent: () => this.agent.nextRun(),
+      planner: this.agent.planner,
+      launchOptions,
+      runFailed: (persona: string, reason: string) => this.agent.runFailed(persona, reason),
+    };
     const batch = await exploreRuns(args, execution.id, this.cancellation.signal, redactor, driver);
     const { report } = finishExecution(batch, args, execution);
     return { text: describeResult(report, this.directory) };
