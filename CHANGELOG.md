@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.8.0](https://github.com/kubstack/appwalk/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+
+### Features
+
+* add the personas audrey, finn, logan, paige and sam ([c752a42](https://github.com/kubstack/appwalk/commit/c752a422077cdd02e1a0e0a085c1433b1faef6f6))
+* check that a page does not scroll sideways with `fitsWidth` ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* give each chat its own walk and let pages load only from named sites with `safety.loadOnlyFrom` ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* let a run explore signed out with `account: nobody` ([c752a42](https://github.com/kubstack/appwalk/commit/c752a422077cdd02e1a0e0a085c1433b1faef6f6))
+* show in the report what was reproduced, what has a test and that the test was not run yet ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+
+
+### Bug Fixes
+
+* confirm a checked flow even without the action its persona is known for ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* do not report a key pressed on the page itself as an unreachable control ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* give a replayed step the time the application had while it was explored ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* keep owen signed out when a login is given ([c752a42](https://github.com/kubstack/appwalk/commit/c752a422077cdd02e1a0e0a085c1433b1faef6f6))
+* let the test of a problem check only the problem ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* let two walks install the browser at the same time ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* open a page that never finishes loading ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* read a page only once the data and code it asked for have arrived ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+* record a flow that ends early or uses up its actions, and list steps without a result in the report ([ce4cd6c](https://github.com/kubstack/appwalk/commit/ce4cd6c796587832778be5b586bf97c5d2daf072))
+
 ## [0.7.0](https://github.com/kubstack/appwalk/compare/v0.6.2...v0.7.0) (2026-12-28)
 
 
