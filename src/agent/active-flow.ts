@@ -9,7 +9,6 @@ import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import {
   FinalPageMarks,
   performedAnyAction,
-  performedCoreAction,
   verificationModesFor,
   verifyFlow,
   type VerificationMode,
@@ -45,6 +44,10 @@ export class ActiveFlow {
   readonly startSnapshot: string;
   /** How the agent ended the flow, once it was sent back for the check it lacked. Only that check still belongs to it. */
   ending: FlowEnding | undefined;
+  /** Steps taken for that check after the action budget was spent. */
+  checkStepsBeyondBudget = 0;
+  /** Whether the agent was told, as it ended the exploration, that this flow is not recorded. */
+  askedToReport = false;
   private readonly startMarks: RecordMarks;
   private readonly createdNumbers: CreatedNumbers;
   private readonly finalPage: FinalPageMarks;
@@ -100,10 +103,8 @@ export class ActiveFlow {
     mode: VerificationMode | VerificationMode[],
   ): boolean {
     const finalState = finalStateOf(steps);
-    // `coreActionTypes`, when set, gates the same way: rendered content alone can't prove the persona's defining
-    // action happened (a failed attempt does not count), since apps render rejection/error states differently.
-    if (!finalState || !performedCoreAction(persona?.coreActionTypes, steps)) return false;
-    return verifyFlow(verificationModesFor(mode, outcome, persona?.intent), {
+    if (!finalState) return false;
+    return verifyFlow(verificationModesFor(mode, outcome, persona, steps), {
       flowStartUrl: this.startUrl,
       flowStartSnapshot: this.startSnapshot,
       finalUrl: finalState.url,

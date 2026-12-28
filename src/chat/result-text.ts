@@ -35,13 +35,12 @@ export function describeResult(report: ExecutionReport, directory: string): stri
 function describeTests({ summary, runs }: ExecutionReport, directory: string): string[] {
   if (summary.generatedTests === 0) return [];
   const ofProblems = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test && flow.finding);
-  const catchesIt = (flow: ReportFlow) => flow.steps.some(({ expectation }) => expectation?.status === 'violated');
   const titles = (flows: ReportFlow[]) => flows.map((flow) => `"${flow.test!.title}"`).join(', ');
-  const failing = titles(ofProblems.filter(catchesIt));
-  const passing = titles(ofProblems.filter((flow) => !catchesIt(flow)));
+  const failing = titles(ofProblems.filter(({ test }) => test!.expected === 'fail'));
+  const passing = titles(ofProblems.filter(({ test }) => test!.expected !== 'fail'));
   return [
     [
-      `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}.`,
+      `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}. Appwalk wrote them but did not run them.`,
       ...(failing ? [`These show a problem that was seen, so they fail until it is fixed: ${failing}.`] : []),
       ...(passing
         ? [
@@ -97,7 +96,9 @@ function describeExpectations(run: ReportRun): string[] {
 function describeRun(run: ReportRun): string {
   const flows = run.flows.filter(({ origin }) => origin === 'discovered');
   const tried = flows.map((flow) => `  - ${flow.title}: ${flowOutcome(flow)}`);
-  return [`- ${run.personaTitle ?? run.name}${flows.length === 0 ? ': completed nothing' : ''}`, ...tried].join('\n');
+  const steps = run.unrecordedSteps.length;
+  if (steps > 0) tried.push(`  - ${steps} ${flows.length > 0 ? 'more ' : ''}step(s) whose result was not recorded`);
+  return [`- ${run.personaTitle ?? run.name}${tried.length === 0 ? ': completed nothing' : ''}`, ...tried].join('\n');
 }
 
 /** What the pages made of the responses that were changed on purpose. */
@@ -130,6 +131,7 @@ function describeErrors({ runs }: ExecutionReport): string {
 
 function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
   const exhausted = runs.filter((run) => run.exhausted).map(({ name }) => name);
+  const leftOut = [...new Set(runs.flatMap((run) => run.safety.leftOutSites ?? []))];
   return [
     ...(summary.cancelled ? ['- It was stopped before the end, so the results are partial.'] : []),
     ...(exhausted.length > 0
@@ -137,7 +139,12 @@ function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
       : []),
     ...(summary.safetyBlockedRequests > 0
       ? [
-          `- ${summary.safetyBlockedRequests} request(s) that would have sent data to the site were stopped, so what follows them is untested.`,
+          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, such as data sent to the site, so what follows them is untested.`,
+        ]
+      : []),
+    ...(leftOut.length > 0
+      ? [
+          `- The pages were shown without what they load from other sites: ${leftOut.join(', ')}. A problem with looks or a missing function may come only from that. Tell the user.`,
         ]
       : []),
     ...(summary.redirectedPastRules > 0

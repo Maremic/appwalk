@@ -2,6 +2,7 @@ import type { Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
+import { pageFitsWidth } from '../browser/page-width.js';
 import { toStepResult } from '../browser/snapshot.js';
 import { resolveLocator } from '../browser/locator.js';
 import type { ToolCall } from '../providers/provider.js';
@@ -34,6 +35,8 @@ export interface ToolRuntime {
   browserLifecycle?: actions.BrowserLifecycle;
   /** The files `uploadFile` may send. Required by `uploadFile`. */
   uploadInputs?: UploadInputPolicy;
+  /** How long a check waits for its condition, if not as long as an action. */
+  checkTimeoutMs?: number;
 }
 
 /** One expectation to evaluate against the page as it is. */
@@ -81,6 +84,8 @@ function matcherArguments(check: ExpectationCheck, matcher: ExpectationMatcher):
   switch (matcher.argument) {
     case 'none':
       return [];
+    case 'true':
+      return [true];
     case 'value':
       return [check.value];
     case 'count':
@@ -108,6 +113,10 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
       return met
         ? `Locator count is ${expectedCount}.`
         : `Locator count is ${String(received)}, expected ${expectedCount}.`;
+    case 'fitsWidth':
+      return met
+        ? 'The page fits the width of the screen.'
+        : 'The page does not fit the width of the screen: it scrolls sideways or cuts off a text.';
     default:
       return met ? `Locator ${locator} is ${assertion}.` : `Locator ${locator} is not ${assertion}.`;
   }
@@ -134,6 +143,17 @@ async function textOf(locator: Locator, count: number): Promise<string[] | undef
   if (count > MAX_MATCHED_TEXTS) return undefined;
   const texts = await locator.allInnerTexts().catch(() => undefined);
   return texts?.map((text) => text.slice(0, MAX_MATCHED_TEXT_CHARS));
+}
+
+function assertionTargetOf(page: Page, locator: Locator | undefined, matcher: ExpectationMatcher, timeout: number) {
+  switch (matcher.subject) {
+    case 'width':
+      return expect.poll(() => pageFitsWidth(page), { timeout });
+    case 'page':
+      return matcher.negated ? expect(page).not : expect(page);
+    case 'locator':
+      return matcher.negated ? expect(locator!).not : expect(locator!);
+  }
 }
 
 async function evaluateCheck(
@@ -173,14 +193,16 @@ async function evaluateCheck(
     };
   }
 
-  const subject = matcher.subject === 'page' ? expect(page) : expect(locator!);
-  const assertionTarget = matcher.negated ? subject.not : subject;
+  // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
+  const timeout = Math.max(1, timeoutMs);
+  const assertionTarget = assertionTargetOf(page, locator, matcher, timeout);
   // The matcher is named by the shared table; page and locator assertions have different method sets, so the call
   // goes through a plain function type.
   const run = (assertionTarget as unknown as Record<string, (...args: unknown[]) => Promise<void>>)[matcher.matcher]!;
   try {
-    // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
-    await run.call(assertionTarget, ...matcherArguments(check, matcher), { timeout: Math.max(1, timeoutMs) });
+    // A measurement is polled for that long by its subject already.
+    const options = matcher.subject === 'width' ? [] : [{ timeout }];
+    await run.call(assertionTarget, ...matcherArguments(check, matcher), ...options);
     const present = await countNow();
     return {
       status: 'met',
@@ -344,7 +366,7 @@ async function dispatchToolCall(
   tabs: TabRegistry | undefined,
   runtime: ToolRuntime,
 ): Promise<ToolCallResult> {
-  const { safety, browserRestartHooks, browserLifecycle, uploadInputs } = runtime;
+  const { safety, browserRestartHooks, browserLifecycle, uploadInputs, checkTimeoutMs } = runtime;
   const input = call.input;
   switch (call.name) {
     case 'navigate':
@@ -460,13 +482,17 @@ async function dispatchToolCall(
         safety,
       );
     case 'verifyExpectation':
-      return verifyExpectation(page, {
-        expectationIndex: input.expectationIndex as number,
-        assertion: input.assertion as ExpectationAssertion,
-        locator: input.locator as string | undefined,
-        value: input.value as string | undefined,
-        expectedCount: input.expectedCount as number | undefined,
-      });
+      return verifyExpectation(
+        page,
+        {
+          expectationIndex: input.expectationIndex as number,
+          assertion: input.assertion as ExpectationAssertion,
+          locator: input.locator as string | undefined,
+          value: input.value as string | undefined,
+          expectedCount: input.expectedCount as number | undefined,
+        },
+        checkTimeoutMs,
+      );
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

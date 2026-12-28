@@ -55,6 +55,7 @@ function reportInput(overrides: Partial<Parameters<typeof buildExecutionReport>[
           },
         ],
         flows: [],
+        unrecordedSteps: [],
         findings: [],
         responseVariants: [],
       },
@@ -932,7 +933,7 @@ test('report.html shows what the documentation promises for a flow that needs re
     ['the last page state, escaped, folded away', /<details[^>]*>[^]*SNAPSHOT &lt;b&gt;TEXT&lt;\/b&gt;[^]*<\/details>/],
     ['the summary of a suspected problem', /What looks wrong[^]*FINDINGSUMMARY/],
     ['the suspicion at the top, linked to its flow', /href="#run-1-flow-1"[^]*FINDINGSUMMARY[^]*id="run-1-flow-1"/],
-    ['that discovery verified the flow', /[^t] verified in discovery/],
+    ['that it was not reproduced', /1 step to repeat it · not reproduced · no test[^]*<b>Not reproduced<\/b>/],
     ['why the run stopped', /action budget used up/],
     ['an exploration runtime error, labelled safety-related', /safety-related[^]*EXPLORATIONERR/],
     ['a failure Appwalk staged, labelled as such', /simulated by Appwalk[^]*STAGEDERR/],
@@ -1138,7 +1139,9 @@ test('every link inside report.html leads to a page that exists, and every flow 
     personaSummary: 'PERSONASUMMARY',
     personaGroup: 'PERSONAGROUP',
     flows: [
-      flow('run-1-flow-1', { test: { title: 'Pays', code: "test('Pays <now>', async () => {});", skipped: false } }),
+      flow('run-1-flow-1', {
+        test: { title: 'Pays', code: "test('Pays <now>', async () => {});", skipped: false, expected: 'pass' },
+      }),
       flow('run-1-flow-2', { finding: { status: 'suspected' as const, summary: 'Odd' }, similarTo: 'run-1-flow-1' }),
       flow('derived-1', { origin: 'derived', parentFlowId: 'run-1-flow-1' }),
     ],
@@ -1153,9 +1156,47 @@ test('every link inside report.html leads to a page that exists, and every flow 
   const links = new Set([...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]!));
   for (const link of links) assert.ok(ids.includes(link), `#${link} exists`);
   for (const id of ids) assert.ok(links.has(id), `#${id} is linked`);
+  assert.match(html, /<b>Test written<\/b><span>From these steps\. It should pass\.[^]*<b>Test not run yet<\/b>/);
+  assert.match(html, /<span class="muted expected">should pass<\/span>/);
   assert.match(html, /PERSONASUMMARY/);
   assert.match(html, /PERSONAGROUP/);
   assert.match(html, /<i>&#39;Pays &lt;now&gt;&#39;<\/i>/, 'the code of the test, escaped');
   assert.match(html, /<b class="target"[^>]*>Pay &quot;now&quot;<\/b> <span class="muted">button<\/span>/);
   assert.match(html, /<span>Noah again<\/span>/, 'two runs of one persona are told apart by their names');
+});
+
+test('what a persona did without recording a result is shown, with its checks', () => {
+  const [base] = reportInput().runs;
+  const unrecordedSteps = [
+    { number: 1, action: 'Click', target: 'role=button[name="Hold"]' },
+    {
+      number: 2,
+      action: 'Verify',
+      target: '#held',
+      expectation: { index: 1, status: 'met' as const, detail: 'Shown.' },
+    },
+  ];
+  const flow = {
+    id: 'run-1-flow-1',
+    title: 'Search',
+    summary: 'Searched.',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps: [],
+  };
+  const render = (flows: Array<typeof flow>) => {
+    const run = { ...base!, expectations: ['The fare is held'], flows, unrecordedSteps };
+    const report = buildExecutionReport(reportInput({ runs: [run] }));
+    return { report, html: renderHtmlReport(report) };
+  };
+  const alone = render([]);
+  assert.deepEqual(alone.report.runs[0]!.expectationResults, [
+    { index: 1, text: 'The fare is held', status: 'met', flows: [] },
+  ]);
+  assert.equal(alone.html.match(/2 steps without a result/g)?.length, 3, 'on the card, and twice on the page');
+  assert.match(alone.html, /ended without saying what came of these steps[^]*<ol class="steps"><li>[^]*Hold/);
+  assert.doesNotMatch(alone.html, /No flows discovered in this run|no flows</);
+  assert.match(render([flow]).html, /Search[^]*<h3>2 more steps without a result<\/h3>/);
 });

@@ -11,13 +11,13 @@ import { clearUnusedDialogHandler } from './dialog.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
+import { arrive } from './open-page.js';
+import { QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 
 export * from './dialog.js';
 export * from './network-simulation.js';
 
-/** How long to let a page answer an action before the page is read: a request, a debounce, a transition. */
-const SETTLE_MS = 500;
 export const ACTION_TIMEOUT_MS = 5000;
 export const NAVIGATION_TIMEOUT_MS = 20000;
 /** How long a clicked download control may take to start the download. Longer than a normal action: exports are
@@ -154,25 +154,30 @@ async function captureStorageSummary(page: Page): Promise<string> {
 }
 
 async function stepResultWithStorage(page: Page): Promise<StepResult> {
-  const result = await toStepResult(page);
+  return withStorage(page, await toStepResult(page));
+}
+
+async function withStorage(page: Page, result: StepResult): Promise<StepResult> {
   const storage = await captureStorageSummary(page);
   return { ...result, snapshot: `${result.snapshot}\n\n${storage}` };
 }
 
 export async function navigate(page: Page, url: string): Promise<StepResult> {
   assertValidWebUrl(url, 'navigate URL');
-  try {
-    await page.goto(url);
-  } catch (err) {
+  const open = async () => {
+    await arrive(page, (options) => page.goto(url, options)).catch(explainDownload);
+    await waitForContent(page);
+  };
+  return actAndRead(page, open);
+
+  function explainDownload(err: Error): never {
     // A response the browser saves as a file never becomes a page, so the page stays where it was.
-    if (!/^page\.goto: Download is starting/.test((err as Error).message)) throw err;
+    if (!/^page\.goto: Download is starting/.test(err.message)) throw err;
     throw new Error(
       `navigate: ${url} starts a file download instead of opening a page, so the page did not change. To check the file, use the download action on the link or button that starts it.`,
       { cause: err },
     );
   }
-  await waitForContent(page);
-  return toStepResult(page);
 }
 
 export function isPointerInterceptionError(error: unknown): boolean {
@@ -182,6 +187,15 @@ export function isPointerInterceptionError(error: unknown): boolean {
   );
 }
 
+/** Carries out an action and reads the page once it has what it asked for. */
+async function actAndRead(page: Page, act: () => Promise<unknown>): Promise<StepResult> {
+  const unanswered = await settle(page, act);
+  const result = await toStepResult(page);
+  if (unanswered.length === 0) return result;
+  const note = `Still loading: no answer yet from ${unanswered.join(', ')}, so the page may still change. Use waitFor on what should come before you judge it.`;
+  return { ...result, snapshot: `${result.snapshot}\n\n${note}` };
+}
+
 export async function click(
   page: Page,
   locator: string,
@@ -189,17 +203,17 @@ export async function click(
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
   const options: ClickOptions = { button, modifiers };
-  try {
-    await resolveLocator(page, locator).click(options);
-  } catch (err) {
-    // A modal/overlay from a previous action can intercept pointer events on the next
-    // click. Escape closes most modal libraries — retry once before giving up.
-    if (!isPointerInterceptionError(err)) throw err;
-    await page.keyboard.press('Escape');
-    await resolveLocator(page, locator).click(options);
-  }
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, async () => {
+    try {
+      await resolveLocator(page, locator).click(options);
+    } catch (err) {
+      // A modal/overlay from a previous action can intercept pointer events on the next
+      // click. Escape closes most modal libraries — retry once before giving up.
+      if (!isPointerInterceptionError(err)) throw err;
+      await page.keyboard.press('Escape');
+      await resolveLocator(page, locator).click(options);
+    }
+  });
 }
 
 export async function doubleClick(
@@ -208,21 +222,15 @@ export async function doubleClick(
   button?: ClickButton,
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
-  await resolveLocator(page, locator).dblclick({ button, modifiers });
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).dblclick({ button, modifiers }));
 }
 
 export async function fill(page: Page, locator: string, value: string): Promise<StepResult> {
-  await resolveLocator(page, locator).fill(value);
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).fill(value));
 }
 
 export async function select(page: Page, locator: string, value: string | string[]): Promise<StepResult> {
-  await resolveLocator(page, locator).selectOption(value);
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).selectOption(value));
 }
 
 /** The element with the keyboard focus, also inside a web component. Runs in the page. */
@@ -265,13 +273,14 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
   const target = resolveLocator(page, locator);
   const focusable = await target.evaluate((element) => {
     (element as HTMLElement).focus();
-    return element.matches(':focus, :focus-within');
+    // A key pressed on the page itself goes to the page, as it does before anything is focused.
+    return (
+      element === document.body || element === document.documentElement || element.matches(':focus, :focus-within')
+    );
   });
   const shown = focusable || (await target.isVisible());
   const before = await page.evaluateHandle(focusedElement);
-  await target.press(key);
-  await page.waitForTimeout(SETTLE_MS);
-  const result = await toStepResult(page);
+  const result = await actAndRead(page, () => target.press(key));
   if (focusable) {
     const focus = await describeFocus(page, before);
     return focus ? { ...result, snapshot: `${result.snapshot}\n\nKeyboard: ${focus}` } : result;
@@ -283,40 +292,31 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
 }
 
 export async function check(page: Page, locator: string): Promise<StepResult> {
-  await resolveLocator(page, locator).check();
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).check());
 }
 
 export async function uncheck(page: Page, locator: string): Promise<StepResult> {
-  await resolveLocator(page, locator).uncheck();
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).uncheck());
 }
 
 export async function hover(page: Page, locator: string): Promise<StepResult> {
-  await resolveLocator(page, locator).hover();
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).hover());
 }
 
 export async function dragAndDrop(page: Page, source: string, target: string): Promise<StepResult> {
-  await resolveLocator(page, source).dragTo(resolveLocator(page, target));
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, source).dragTo(resolveLocator(page, target)));
 }
 
 export async function goBack(page: Page): Promise<StepResult> {
-  await page.goBack();
-  return stepResultWithStorage(page);
+  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.goBack(options))));
 }
 
 export async function goForward(page: Page): Promise<StepResult> {
-  await page.goForward();
-  return stepResultWithStorage(page);
+  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.goForward(options))));
 }
 
 export async function reload(page: Page): Promise<StepResult> {
-  await page.reload();
-  return stepResultWithStorage(page);
+  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.reload(options))));
 }
 
 /** Removes one cookie, or all cookies when no name is supplied, so the next request can exercise
@@ -357,7 +357,7 @@ async function cloneIntoNewTab(page: Page, lifecycle: BrowserLifecycle): Promise
     await lifecycle.prepareContext(newContext);
     const newPage = await lifecycle.createPage(newContext);
     await lifecycle.preparePage(newPage);
-    await newPage.goto(url);
+    await arrive(newPage, (options) => newPage.goto(url, options));
     return newPage;
   } catch (error) {
     await newContext.close().catch(() => undefined);
@@ -385,7 +385,7 @@ export async function openTab(page: Page, lifecycle: BrowserLifecycle): Promise<
   const url = page.url();
   const newPage = await lifecycle.createPage(page.context());
   await lifecycle.preparePage(newPage);
-  await newPage.goto(url);
+  await arrive(newPage, (options) => newPage.goto(url, options));
   const result = await stepResultWithStorage(newPage);
   return { ...result, activePage: newPage };
 }
@@ -422,7 +422,7 @@ export async function reopenBrowser(
     const newPage = await lifecycle.createPage(newContext);
     await hooks?.afterRestart?.(newPage);
     await lifecycle.preparePage(newPage);
-    await newPage.goto(url);
+    await arrive(newPage, (options) => newPage.goto(url, options));
     const result = await stepResultWithStorage(newPage);
     return { ...result, activePage: newPage };
   } catch (error) {
@@ -433,18 +433,14 @@ export async function reopenBrowser(
 
 /** Scrolls a specific element into view, or one screen further down when no locator is given (infinite-scroll pages). */
 export async function scroll(page: Page, locator?: string): Promise<StepResult> {
-  if (locator) {
-    await resolveLocator(page, locator).scrollIntoViewIfNeeded();
-  } else {
-    await page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`);
-    await page.waitForTimeout(SETTLE_MS);
-  }
-  return toStepResult(page);
+  return actAndRead(page, () =>
+    locator ? resolveLocator(page, locator).scrollIntoViewIfNeeded() : page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`),
+  );
 }
 
 export async function setViewportSize(page: Page, width: unknown, height: unknown): Promise<StepResult> {
-  await page.setViewportSize({ width: viewportDimension(width, 'width'), height: viewportDimension(height, 'height') });
-  return toStepResult(page);
+  const size = { width: viewportDimension(width, 'width'), height: viewportDimension(height, 'height') };
+  return actAndRead(page, () => page.setViewportSize(size));
 }
 
 export async function uploadFile(
@@ -454,8 +450,8 @@ export async function uploadFile(
   inputPolicy: UploadInputPolicy,
 ): Promise<StepResult> {
   const approved = inputPolicy.resolve(filePaths);
-  await resolveLocator(page, locator).setInputFiles(approved.map((file) => file.absolutePath));
-  return toStepResult(page);
+  const files = approved.map((file) => file.absolutePath);
+  return actAndRead(page, () => resolveLocator(page, locator).setInputFiles(files));
 }
 
 export interface DownloadOptions {
@@ -564,8 +560,6 @@ const BURST_REPEAT_TIMEOUT_MS = 1000;
 /** How long a burst waits for the answers to what it sent. The request set is read right after, so a server
  * slower than the click settle would otherwise have its duplicates counted in the next step instead. */
 const BURST_RESPONSE_TIMEOUT_MS = 5000;
-/** No new request for this long counts as idle, so a follow-up request triggered by a response is still caught. */
-const BURST_QUIET_MS = 100;
 
 /** What Playwright's failure to act on the target means, in words: Playwright's own message is a timeout with a call
  * log, which says nothing about whether the target left, was disabled, or was covered. */
@@ -632,7 +626,7 @@ export async function burst(
       throw new Error(`burst: no repetition could be performed: ${stoppedReason}.`);
     }
     await page.waitForTimeout(SETTLE_MS);
-    unanswered = await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, BURST_QUIET_MS);
+    unanswered = (await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, QUIET_MS)).length;
   } finally {
     inFlight.dispose();
   }

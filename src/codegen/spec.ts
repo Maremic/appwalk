@@ -27,6 +27,7 @@ import { FRESH, withFreshNames } from '../verify/own-names.js';
 import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
 import { EXPECTATION_MATCHERS } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
+import { PAGE_FITS_WIDTH_NAME, PAGE_FITS_WIDTH_SOURCE } from '../browser/page-width.js';
 import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 
 export { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile };
@@ -108,6 +109,7 @@ export interface GeneratedTest {
   code: string;
   /** Emitted as `test.fixme`. */
   skipped: boolean;
+  expected: ExpectedTestResult;
 }
 
 /**
@@ -375,18 +377,34 @@ function checkStatements(entry: EvidenceEntry, earlier: EvidenceEntry[], reports
   return alreadyViolated ? [] : [statement];
 }
 
+/** What a test should do as long as the application stays as it is: a test of a problem fails until that is fixed, unless
+ * nothing in it checks the problem. */
+export type ExpectedTestResult = 'pass' | 'fail' | 'unsure';
+
+function expectedResultOf({ entries, reportsProblem }: FlowEntries): ExpectedTestResult {
+  if (!reportsProblem) return 'pass';
+  const showsProblem = entries.some(
+    (entry) => entry.toolCall && !entry.error && checkStatements(entry, [], true).includes(PROBLEM_CHECK_COMMENT),
+  );
+  return showsProblem ? 'fail' : 'unsure';
+}
+
 function expectationToStatement(observation: ExpectationObservation): string | null {
   if (observation.assertion === 'unknown') return null;
   const matcher = EXPECTATION_MATCHERS[observation.assertion];
   const { value, expectedCount } = observation;
   let subject: string;
-  if (matcher.subject === 'page') subject = 'page';
-  else if (observation.locator) subject = toLocatorExpression(observation.locator);
+  if (matcher.subject === 'page') subject = 'expect(page)';
+  else if (matcher.subject === 'width') subject = `expect.poll(() => page.evaluate(${PAGE_FITS_WIDTH_NAME}))`;
+  else if (observation.locator) subject = `expect(${toLocatorExpression(observation.locator)})`;
   else return null;
   let argument: string;
   switch (matcher.argument) {
     case 'none':
       argument = '';
+      break;
+    case 'true':
+      argument = 'true';
       break;
     case 'value':
       if (value === undefined) return null;
@@ -406,7 +424,7 @@ function expectationToStatement(observation: ExpectationObservation): string | n
       argument = `new RegExp('${escapeJsString(escapeRegExp(value))}')`;
       break;
   }
-  return `await expect(${subject})${matcher.negated ? '.not' : ''}.${matcher.matcher}(${argument});`;
+  return `await ${subject}${matcher.negated ? '.not' : ''}.${matcher.matcher}(${argument});`;
 }
 
 function validateCodegenExpectation(value: unknown): ExpectationObservation | null {
@@ -430,6 +448,7 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
     'disabled',
     'enabled',
     'count',
+    'fitsWidth',
     'unknown',
   ]);
   if (typeof observation.assertion !== 'string' || !assertions.has(observation.assertion)) {
@@ -486,7 +505,6 @@ function codegenViewportDimension(value: unknown, name: string): number {
   return dimension;
 }
 
-/** Picks the flow's confirmation assertion from the last successful step — prefers a heading (usually the clearest "this is done" signal), falls back to the final URL. */
 /**
  * A pattern for a confirmation that matches it again on a later run: numbers in it (an order number, a time, a total)
  * differ every run, so each one stands for any number.
@@ -518,15 +536,32 @@ function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
     .find((text): text is string => Boolean(text) && !containsRedactedValue(text!));
 }
 
-function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
+/** The steps that only look at the page. What they saw is still so after them. */
+const LOOKING = new Set(['verifyExpectation', 'waitFor']);
+
+/** Whether the test already checks how the flow ended with a check of the flow itself, one after its last action. That
+ * a page fits the screen says nothing about it. */
+function checksItsEnd(toolCalls: EvidenceEntry[], reportsProblem: boolean): boolean {
+  const lastAction = toolCalls.findLastIndex(({ toolCall }) => !LOOKING.has(toolCall!.name));
+  return toolCalls.some(
+    (entry, index) =>
+      index > lastAction &&
+      entry.result?.expectation?.assertion !== 'fitsWidth' &&
+      checkStatements(entry, toolCalls.slice(0, index), reportsProblem).length > 0,
+  );
+}
+
+function confirmationAssertion(entries: EvidenceEntry[]): string | null {
+  const confirmation = newConfirmationText(entries);
+  if (!confirmation) return null;
+  // The snapshot puts a space between two elements (a title and its message) that the page's own text may run together.
+  return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation).replace(/ +/g, '\\s*'))}'));`;
+}
+
+/** Where the flow ended, for a test that says nothing else about it: the heading of the last page, else its address. */
+function lastPageAssertion(entries: EvidenceEntry[]): string | null {
   const lastWithResult = [...entries].reverse().find((e) => e.result);
   if (!lastWithResult?.result) return null;
-
-  const confirmation = newConfirmationText(entries);
-  if (confirmation) {
-    // The snapshot puts a space between two elements (a title and its message) that the page's own text may run together.
-    return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation).replace(/ +/g, '\\s*'))}'));`;
-  }
 
   const headingText = firstHeadingName(lastWithResult.result.snapshot);
   // A heading that names the signed-in user is recorded with that name blanked, which the real page never shows.
@@ -678,15 +713,22 @@ function flowToTest(
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));
 
-  const problemNote =
-    flow.reportsProblem && !bodyLines.includes(PROBLEM_CHECK_COMMENT) ? `${PROBLEM_UNCHECKED_COMMENT}\n` : '';
+  const expected = expectedResultOf(flow);
+  const problemNote = expected === 'unsure' ? `${PROBLEM_UNCHECKED_COMMENT}\n` : '';
   // `test.fixme` keeps the flow in the suite, visibly skipped, instead of dropping it or emitting a test that
   // types the placeholder; the comment says what to do about it.
   const testCall = usesRedactedValue(flow)
     ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
     : 'test';
   const testHeader = `${problemNote}${testCall}`;
-  const assertion = findConfirmationAssertion(entries);
+  const reportsProblem = flow.reportsProblem ?? false;
+  // The check that shows a problem is what its test is about. How the flow ended was seen with the problem there, so it
+  // may be part of it, and a test that also asked for that could fail for another reason or after the problem is fixed.
+  const assertion =
+    expected === 'fail'
+      ? null
+      : (confirmationAssertion(entries) ??
+        (checksItsEnd(toolCalls, reportsProblem) ? null : lastPageAssertion(entries)));
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.
   const finalAssertion = assertion && bodyLines.includes(assertion) ? null : assertion;
@@ -942,6 +984,14 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       `// Scrolls the page by one screen, or the largest inner container that scrolls when the page does not.\n${SCROLL_ONE_SCREEN_SOURCE}`,
     );
   }
+  const checksWidth = flows.some(({ entries }) =>
+    entries.some(({ result }) => result?.expectation?.assertion === 'fitsWidth'),
+  );
+  if (checksWidth) {
+    parts.push(
+      `// Whether the page fits the width of the screen: it neither scrolls sideways nor cuts off a text there.\n${PAGE_FITS_WIDTH_SOURCE}`,
+    );
+  }
 
   // Needed for the global storage state (test.use() below, or a device-profile context) and for uploaded
   // files; both live beside the spec and are found through generatedSuiteDirectory.
@@ -969,7 +1019,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     const skipped = usesRedactedValue(flow);
     if (skipped) fixmeTests.push(testTitle);
     const code = flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index]);
-    tests.push({ title: testTitle, code, skipped });
+    tests.push({ title: testTitle, code, skipped, expected: expectedResultOf(flow) });
     units.push({
       session: sessionAccounts.includes(accountNameOf(flow)) ? accountNameOf(flow) : undefined,
       code,

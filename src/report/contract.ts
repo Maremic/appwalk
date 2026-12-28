@@ -183,6 +183,9 @@ export interface ReportFlowTest {
   code: string;
   /** It is a `test.fixme`: it uses a value that had to be redacted and has to be filled in first. */
   skipped: boolean;
+  /** What it should do as long as the application stays as it is. `unsure`: the flow reports a problem that no check of
+   * the test shows. Appwalk does not run the test. */
+  expected: 'pass' | 'fail' | 'unsure';
 }
 
 export interface ReportIssue {
@@ -230,6 +233,9 @@ export interface ReportSafety {
     method: string;
     url: string;
   }>;
+  /** The other sites pages wanted to load from but `safety.loadOnlyFrom` does not name, each with what was left out. A
+   * page without its styles or scripts may look or behave differently. */
+  leftOutSites?: string[];
 }
 
 export type ReportStopReason =
@@ -258,6 +264,8 @@ export interface ReportRun {
   safety: ReportSafety;
   runtimeErrors: ReportRuntimeError[];
   flows: ReportFlow[];
+  /** What was done after the last completed flow. Nobody said what came of it, so it was not replayed. */
+  unrecordedSteps: ReportStep[];
   findings: ReportFinding[];
   responseVariants: ReportResponseVariantAudit[];
   error?: string;
@@ -347,22 +355,27 @@ export interface ExecutionReportInput {
     safety: ReportSafety;
     runtimeErrors: ReportRuntimeError[];
     flows: ReportFlow[];
+    unrecordedSteps: ReportStep[];
     findings: Array<Omit<ReportFinding, 'id' | 'runId' | 'runName'>>;
     responseVariants: ReportResponseVariantAudit[];
     error?: string;
   }>;
 }
 
-function expectationResults(expectations: string[], flows: ReportFlow[]): ReportExpectationResult[] {
+function expectationResults({
+  expectations,
+  flows,
+  unrecordedSteps,
+}: ExecutionReportInput['runs'][number]): ReportExpectationResult[] {
+  const explored: Array<{ id?: string; steps: ReportStep[] }> = [
+    ...flows.filter((flow) => flow.origin === 'discovered'),
+    { steps: unrecordedSteps },
+  ];
   return expectations.map((text, position) => {
     const index = position + 1;
-    const checks = flows
-      .filter((flow) => flow.origin === 'discovered')
-      .flatMap((flow) =>
-        flow.steps.flatMap((step) =>
-          step.expectation?.index === index ? [{ flow: flow.id, ...step.expectation }] : [],
-        ),
-      );
+    const checks = explored.flatMap(({ id, steps }) =>
+      steps.flatMap((step) => (step.expectation?.index === index ? [{ flow: id, ...step.expectation }] : [])),
+    );
     const status =
       checks.length === 0
         ? 'unchecked'
@@ -370,7 +383,7 @@ function expectationResults(expectations: string[], flows: ReportFlow[]): Report
             checks.some((check) => check.status === candidate),
           )!;
     const deciding = checks.filter((check) => check.status === status);
-    return { index, text, status, flows: [...new Set(deciding.map((check) => check.flow))] };
+    return { index, text, status, flows: [...new Set(deciding.flatMap((check) => check.flow ?? []))] };
   });
 }
 
@@ -394,7 +407,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       maxSteps: run.maxSteps,
       scope: run.scope,
       expectations: run.expectations,
-      expectationResults: expectationResults(run.expectations, run.flows),
+      expectationResults: expectationResults(run),
       flowsFound: run.flowsFound,
       replayConfirmed: run.replayConfirmed,
       generatedTests: run.generatedTests,
@@ -403,6 +416,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       safety: run.safety,
       runtimeErrors: run.runtimeErrors,
       flows: run.flows,
+      unrecordedSteps: run.unrecordedSteps,
       findings,
       responseVariants: run.responseVariants,
       error: run.error,

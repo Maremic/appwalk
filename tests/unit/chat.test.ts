@@ -82,6 +82,17 @@ test('only addresses of the tested application can be allowed to receive data', 
   assert.doesNotThrow(() => planWalk({ ...minimal, safety: api }));
 });
 
+test('the setup says what pages load from other sites, and can limit it', () => {
+  const shown = (safety?: Record<string, unknown>) => {
+    const settings = { ...minimal, ...(safety ? { safety } : {}) };
+    return describeSetup(planWalk(settings), settings);
+  };
+  assert.match(shown(), /Pages load from: the application and any other site they ask for.*\(default\)\n/);
+  assert.match(shown({ loadOnlyFrom: [] }), /Pages load from: only the application\n/);
+  assert.match(shown({ loadOnlyFrom: ['https://cdn.test/'] }), /only the application, https:\/\/cdn\.test\n/);
+  assert.throws(() => shown({ loadOnlyFrom: ['cdn.test'] }), /safety\.loadOnlyFrom .*is not an origin/);
+});
+
 test('the assistant is briefed once and answers one question at a time', async () => {
   const agent = new ChatAgent(() => undefined);
   const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page one' };
@@ -162,6 +173,9 @@ test('a run its assistant has finished asks nothing more, and the next one does'
   await first;
   const more = await agent.continue({ toolCallId: '1', toolName: 'flowComplete', result: 'Check it first.' });
   assert.deepEqual(more, { type: 'text', text: '' });
+  void agent.start({ ...params, initialInput: 'Not recorded.', beforeEnding: true });
+  assert.match(agent.pendingQuestion!.text, /Not recorded\./, 'except what would be lost by ending');
+  agent.finish();
   void agent.nextRun().start(params);
   assert.match(agent.pendingQuestion!.text, /Page/);
 });
