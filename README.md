@@ -1,121 +1,91 @@
-# Appwalk
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/logo.svg" width="72" alt="">
+
+# appwalk
+
+### Let AI walk your app.<br>Keep only what replays.
 
 [![npm version](https://img.shields.io/npm/v/%40kubstack%2Fappwalk.svg)](https://www.npmjs.com/package/@kubstack/appwalk)
 [![CI](https://github.com/kubstack/appwalk/actions/workflows/ci.yml/badge.svg)](https://github.com/kubstack/appwalk/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/npm/l/%40kubstack%2Fappwalk.svg)](https://github.com/kubstack/appwalk/blob/main/LICENSE)
 
-**Appwalk lets an AI explore your web app and turn successful user journeys into verified Playwright tests.**
+[Website](https://appwalk.dev) &nbsp;&nbsp;&nbsp; [Get started](#get-started) &nbsp;&nbsp;&nbsp; [Documentation](https://github.com/kubstack/appwalk/tree/main/docs)
 
-Point it at an application, describe what matters, and let it use the browser like a real user. Appwalk records what happened, replays each discovered flow in a clean session, and generates an ordinary Playwright spec only for flows that replay successfully.
+<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/iris.gif" width="900" alt="The persona iris is signed in to a travel app, changes the booking number in the address, and sees another traveller's booking. Appwalk repeats the steps in a clean browser and reports a confirmed problem.">
 
-## Why use it?
+</div>
 
-- Start E2E coverage for an app that has little or no coverage.
-- Turn a newly shipped feature into regression tests without writing the first journey by hand.
-- Check a specific area with a natural-language scope and acceptance criteria.
-- Probe accessibility, validation, permissions, resilience, race conditions, uploads, and other boundaries with focused personas.
-- Keep the result in your existing Playwright suite. Running the generated test later does not require an AI model.
+appwalk sends an AI through your web app like a real user, replays every journey it finds in a clean browser, and turns the ones that hold up into plain Playwright tests. The bugs it runs into are in the report, with the steps to repeat them.
 
-## How it works
+## Get started
+
+**In Claude or ChatGPT**, without an API key. Just send:
 
 ```text
-scope + persona + expectation
-              ↓
-      browser exploration
-              ↓
-   replay in a clean session
-              ↓
- report + verified Playwright tests
+Test https://your-app.example with the npm package @kubstack/appwalk.
+Start by running: npx -y @kubstack/appwalk chat
 ```
 
-The important distinction is verification: an interesting action sequence is not enough. A flow becomes a generated test only after deterministic replay confirms it. Problems a persona notices are listed in the report as suspicions to check. Challenge personas can also produce confirmed findings when a replay-confirmed boundary check succeeds unexpectedly.
-
-## Quick start
-
-Requirements: Node.js 24+, a Playwright browser, and an API key for your chosen hosted provider. The commands below use the published npm package; no local checkout or global install is needed.
+**In your terminal**, with OpenAI, Anthropic, Gemini, Grok or Ollama:
 
 ```bash
-# Install the browser version used by Appwalk.
 npx -p @kubstack/appwalk -- playwright install chromium
 
 export OPENAI_API_KEY="..."
-
 npx @kubstack/appwalk run https://your-app.example \
-  --provider openai \
-  --model your-model \
-  --persona noah \
-  --max-steps 25
+  --provider openai --model your-model --persona noah
 ```
 
-Open the generated `report.html` first. Each run gets its own directory under `./appwalk-output/`, containing the report, evidence, and—when a flow was replay-confirmed—a `discovered.spec.ts` Playwright test.
+## 24 personas, each looking for something else
 
-Run the generated test with:
+<a href="https://github.com/kubstack/appwalk/blob/main/docs/personas.md"><img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/personas.png" width="900" alt="The 24 personas, among them noah the Newcomer, mia the Mobile Baseline, kai the Keyboard-only, freddie the Form Breaker, iris the ID Swapper and riley the Rusher."></a>
 
-```bash
-npx playwright test ./appwalk-output/<execution-id>/discovered.spec.ts
+## Put it in a config
+
+Pick the personas, tell each one where to look and what should be true:
+
+```yaml
+# appwalk.config.yaml
+version: 1
+url: https://your-app.example
+provider: openai
+model: your-model
+
+runs:
+  - name: First visit
+    persona: noah
+    scope: Find a product and put it in the cart
+    expect:
+      - The cart shows the chosen product
+  - name: On a phone
+    persona: mia
+  - name: Broken forms
+    persona: freddie
+    scope: The contact form
 ```
-
-Supported providers are OpenAI, Anthropic, Gemini, Grok, and Ollama. The provider and model are always explicit; see [Getting started](docs/getting-started.md) for credentials, local Ollama setup, and authenticated applications.
-
-## Focus the exploration
-
-Use `--scope` to point Appwalk at a feature or objective. Add one or more `--expect` values to describe what should be true after the journey.
-
-```bash
-npx @kubstack/appwalk run https://your-app.example \
-  --provider openai --model your-model \
-  --persona noah --max-steps 25 \
-  --scope "Explore account settings and change the notification preference" \
-  --expect "The saved preference is visible after returning to settings"
-```
-
-Personas are predefined testing focuses: choose one based on what you want Appwalk to explore. For example, `noah` covers the straightforward first-time-user journey, `mia` checks the app on mobile, `kai` uses only the keyboard, while `freddie`, `owen`, `iris`, and `gabe` focus on invalid input, anonymous access, authorization boundaries, and network failures. A persona changes the behavior Appwalk looks for—for instance, `iris` may try `/orders/124` after seeing `/orders/123` to check whether another user's data is protected. See [Personas and exploration](https://github.com/kubstack/appwalk/blob/main/docs/personas.md) for the complete list.
-
-## The three commands
-
-| Command                    | Use it for                                             |
-| -------------------------- | ------------------------------------------------------ |
-| `run <url>`                | Explore, verify, report, and generate tests in one go. |
-| `explore <url>`            | Explore and report without generating a test spec.     |
-| `generate <discovery-dir>` | Generate tests later from a previous discovery bundle. |
-
-For a repeatable setup, put the options in YAML and pass it explicitly:
 
 ```bash
 npx @kubstack/appwalk run --config ./appwalk.config.yaml
 ```
 
-Appwalk does not auto-discover configuration files. See [Configuration](docs/configuration.md).
+Logins, safety rules and everything else are in [Configuration](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md).
 
-## Authentication and safety
+## What a run leaves behind
 
-For a public app, no credentials are needed. For a normal login flow, pass credentials through environment variables:
+<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/report.png" width="900" alt="An Appwalk report: one confirmed problem, a booking that another user can open, and one problem to check by hand, a fare held twice after a double click.">
 
-```bash
-npx @kubstack/appwalk run https://your-app.example \
-  --email "$APP_USERNAME" --password "$APP_PASSWORD" \
-  --provider openai --model your-model --persona noah
-```
+A report to read, and Playwright tests that run without AI.
 
-For SSO, MFA, CAPTCHA, or another already-authenticated session, use `--storage-state` instead.
+## Documentation
 
-Every request that may change state is blocked by default: only `GET`, `HEAD`, `OPTIONS` and `QUERY` pass. Use a staging or disposable environment, and add `--allow-destructive` only when those side effects are intentional.
+- [Getting started](https://github.com/kubstack/appwalk/blob/main/docs/getting-started.md)
+- [Using it in a chat](https://github.com/kubstack/appwalk/blob/main/docs/chat.md)
+- [Personas](https://github.com/kubstack/appwalk/blob/main/docs/personas.md)
+- [Commands](https://github.com/kubstack/appwalk/blob/main/docs/commands.md)
+- [Configuration](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md)
+- [Troubleshooting](https://github.com/kubstack/appwalk/blob/main/docs/troubleshooting.md)
 
-## Learn more
+## Contributing
 
-- [Getting started](docs/getting-started.md) — complete first-run walkthrough
-- [Commands and options](docs/commands.md) — CLI reference
-- [Personas and exploration](docs/personas.md) — scopes, expectations, and personas
-- [Reports and artifacts](docs/reports.md) — output files and result meanings
-- [Configuration](docs/configuration.md) — YAML and multi-person runs
-- [Troubleshooting](docs/troubleshooting.md) — common setup and runtime issues
-- [Architecture](docs/architecture.md) — internals for contributors
-
-## Development
-
-```bash
-npm install
-npx playwright install chromium
-npm test
-```
-
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for the full development and pull-request checklist.
+Found a bug or have an idea? [Open an issue](https://github.com/kubstack/appwalk/issues). To change the code, start with the [contributing guide](https://github.com/kubstack/appwalk/blob/main/.github/CONTRIBUTING.md).

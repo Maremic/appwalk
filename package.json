@@ -4,7 +4,7 @@
     "access": "public"
   },
   "version": "0.5.2",
-  "description": "AI-powered CLI that turns browser exploration into verified Playwright regression tests.",
+  "description": "Let AI walk your app like a real user, find bugs and keep what replays as plain Playwright tests.",
   "keywords": [
     "playwright",
     "e2e-testing",

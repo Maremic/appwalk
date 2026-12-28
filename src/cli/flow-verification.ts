@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
 import type { FlowResult, LoopResult } from '../agent/loop.js';
 import { flowOrigins } from '../agent/state-change.js';
-import type { ProviderName } from '../config.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
 import { logError, type Logger } from '../logging/logger.js';
+import type { LlmProvider } from '../providers/provider.js';
 import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.js';
 import { extractResponseFixtures } from '../response/variants.js';
 import { renameForReplay, type RenamedReplay } from '../verify/own-names.js';
@@ -32,12 +32,8 @@ import {
   type RuntimeErrorPhaseEntry,
 } from './run-types.js';
 
-/** The model that proposes response scenarios. */
-export interface ScenarioPlanner {
-  provider: ProviderName;
-  model: string;
-  apiKey: string | undefined;
-}
+/** Creates the model that proposes response scenarios, with the logger of the planning. */
+export type ScenarioPlanner = (logger: Logger) => LlmProvider;
 
 /** What the replays of a run established. */
 export interface VerificationResults {
@@ -270,7 +266,7 @@ export class FlowVerification {
     if (!enabled || !baseFlow.responseFixtures?.length) return;
     const variantRun = await runResponseVariants({
       ...this.replaySetup(replay),
-      ...this.planner,
+      createPlanner: this.planner,
       signal: this.signal,
       baseFlow,
       // A scenario answers with the responses captured while exploring, which hold the names used then.

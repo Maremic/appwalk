@@ -8,10 +8,14 @@ import { Redactor } from '../security/redaction.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
 import type { CliArgs } from './args.js';
-import { FlowVerification } from './flow-verification.js';
+import { FlowVerification, type ScenarioPlanner } from './flow-verification.js';
 import { appLogger, setAppLogger } from './logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
+import type { LaunchOptions } from 'playwright';
+import type { Logger } from '../logging/logger.js';
+import type { LlmProvider } from '../providers/provider.js';
+import { RedactingProvider } from '../providers/redacting.js';
 import { RunSession } from './run-session.js';
 import type { ConfirmedFlow, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
 import { emptySafety, runOutcome, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
@@ -47,6 +51,17 @@ export interface ExplorationRun {
   cancelled?: true;
 }
 
+/** Takes the place of the model when a chat assistant decides the steps. The options then need no provider or
+ * model. */
+export interface RunDriver {
+  /** The agent for the run that is about to start. It keeps the whole conversation itself, so the exploration does not
+   * start it again to save context. */
+  nextAgent: () => LlmProvider;
+  /** Proposes response scenarios in place of the model. */
+  planner: LlmProvider;
+  launchOptions?: LaunchOptions;
+}
+
 export interface ExplorationBatch {
   executionId: string;
   args: CliArgs;
@@ -77,6 +92,14 @@ export function redactorForArgs(args: CliArgs): Redactor {
   ]);
 }
 
+/** Creates the configured model, for the run and for each planning of response scenarios. */
+function configuredModel({ provider, model }: CliArgs, redactor: Redactor): (logger: Logger) => LlmProvider {
+  if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
+  // Presence was checked once, before the execution started (`main`); here the key is only read.
+  const apiKey = providerApiKey(provider);
+  return (logger) => createProvider(provider, model, apiKey, redactor, logger);
+}
+
 async function exploreAndVerify(
   args: CliArgs,
   redactor: Redactor,
@@ -84,26 +107,26 @@ async function exploreAndVerify(
   runId: string,
   runName: string,
   signal?: AbortSignal,
+  driver?: RunDriver,
 ): Promise<ExplorationRun> {
   const logger = appLogger.child({ runId, persona: args.personaName ?? runName });
-  const { provider, model } = args;
-  if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
-  // Presence was checked once, before the execution started (`main`); here the key is only read.
-  const apiKey = providerApiKey(provider);
-
-  const session = new RunSession(runId, args, redactor, logger);
+  const createModel = driver ? undefined : configuredModel(args, redactor);
+  const session = new RunSession(runId, args, redactor, logger, driver?.launchOptions);
   try {
     const browser = await logger.task('Launching browser', () => session.lifecycle.launchBrowser());
     const application = await session.prepareApplication(browser);
     const record = new RunRecord(session, evidenceLog);
-    const agent = createProvider(provider, model, apiKey, redactor, logger);
-    const discovery = await exploreApplication(session, application, agent, record, signal);
+    const agent = createModel?.(logger) ?? new RedactingProvider(driver!.nextAgent(), redactor);
+    const discovery = await exploreApplication(session, application, agent, record, {
+      signal,
+      contextCheckpointActions: driver ? 0 : undefined,
+    });
     const explorationErrors = application.recorder.runtimeErrors.map((error): RuntimeErrorPhaseEntry => ({
       error,
       phase: 'exploration',
     }));
 
-    const planner = { provider, model, apiKey };
+    const planner: ScenarioPlanner = createModel ?? (() => new RedactingProvider(driver!.planner, redactor));
     const verification = new FlowVerification(session, record, application.baselineStorageState, planner, signal);
     const { runtimeErrors: replayErrors, error, cancelled, ...results } = await verification.run(discovery);
 
@@ -194,6 +217,7 @@ export async function exploreRuns(
   executionId: string,
   signal?: AbortSignal,
   redactor: Redactor = redactorForArgs(args),
+  driver?: RunDriver,
 ): Promise<ExplorationBatch> {
   mkdirSync(args.output, { recursive: true });
   const evidencePath = join(args.output, 'evidence.jsonl');
@@ -248,6 +272,7 @@ export async function exploreRuns(
           configuredRun.id,
           configuredRun.name,
           signal,
+          driver,
         );
         batchRunLogger.phase(
           `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,
