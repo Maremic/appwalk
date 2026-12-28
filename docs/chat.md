@@ -45,6 +45,8 @@ The settings are the fields of the [configuration file](configuration.md), check
 
 By default Appwalk only reads. `safety.allow` in a chat takes only addresses of the tested application.
 
+Some sites collect statistics about their visitors on their own address. Appwalk stops those requests like any other, names them in the result, and leaves what it repeated without them unconfirmed. If nothing depends on such an address, say so: the assistant names it in [`safety.ignoreBlocked`](configuration.md#safety), and the next walk can confirm the result. It is still not sent.
+
 ## Sites that a page loads from
 
 A page often loads from other sites by itself: visit statistics, fonts, styles, badges. The setup says so before the start. Where the environment of the chat has to approve each site, or you do not want them contacted, ask the assistant to load only from the application (`safety.loadOnlyFrom: []`). The assistant is then told which sites were left out. Name the ones the page cannot do without, such as the one with its styles:

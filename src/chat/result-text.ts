@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { pageContent } from '../agent/page-content.js';
 import { isApplicationError } from '../evidence/application-error.js';
+import { distinctRequests } from '../safety/guard.js';
 import type { ExecutionReport, ReportFinding, ReportFlow, ReportRun, ReportStep } from '../report/contract.js';
 
 const SHOWN_ERRORS = 5;
@@ -119,6 +120,9 @@ function describeScenarios({ responseVariants }: ReportRun): string[] {
 function flowOutcome(flow: ReportFlow): string {
   if (flow.finding) return flow.finding.status === 'confirmed' ? 'a confirmed problem' : 'a problem to check';
   if (flow.replayConfirmed) return 'works, and worked again when repeated';
+  if (flow.repeatedWithout) {
+    return `came to the same result when repeated, but Appwalk did not send ${flow.repeatedWithout.join(', ')}`;
+  }
   return flow.replayFailure ? 'seemed to work, but could not be repeated' : 'its outcome could not be verified';
 }
 
@@ -135,6 +139,7 @@ function describeErrors({ runs }: ExecutionReport): string {
 
 function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
   const exhausted = runs.filter((run) => run.exhausted).map(({ name }) => name);
+  const notSent = distinctRequests(runs.flatMap((run) => run.safety.samples));
   const leftOut = [...new Set(runs.flatMap((run) => run.safety.leftOutSites ?? []))];
   return [
     ...(summary.cancelled ? ['- It was stopped before the end, so the results are partial.'] : []),
@@ -143,7 +148,7 @@ function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
       : []),
     ...(summary.safetyBlockedRequests > 0
       ? [
-          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, such as data sent to the site, so what follows them is untested.`,
+          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, so what depends on them is untested: ${notSent.join(', ')}. Tell the user what was not sent. If they say that nothing depends on an address, such as statistics of visits, offer to walk again with it in \`safety.ignoreBlocked\`: it is still not sent, but what repeats without it is confirmed.`,
         ]
       : []),
     ...(leftOut.length > 0

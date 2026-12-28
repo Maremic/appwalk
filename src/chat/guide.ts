@@ -57,6 +57,7 @@ Do not repeat the password in your answers. Appwalk leaves it out of the report.
 # What Appwalk may change on a site
 - Only read (default): anything that would send data to the site is stopped. Personas that submit forms then see only how the page itself reacts.
 - Chosen actions: \`safety.allow\` names the addresses that may receive data, such as https://shop.example/api/cart.
+- What is stopped keeps a result from being confirmed, because Appwalk cannot tell whether something should have been saved. \`safety.ignoreBlocked\` names the addresses nothing depends on, such as statistics the site collects about its visitors: they are still stopped, but no longer count. Only the user can say so, so ask them when you see such an address, and never add one by yourself.
 - Everything except what \`safety.block\` names: \`safety.allowDestructive\`. Recommend it only for a test version of a site, because orders, messages and deletions are then real.
 Before a walk may change something, ask the user once whether the site is theirs or they may test it, and say what would be real. Never enter a payment card. Stopping is not perfect: a site that changes data through an ordinary link or a WebSocket can still be changed.`;
 }
