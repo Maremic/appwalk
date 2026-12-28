@@ -1078,6 +1078,65 @@ test('a storage summary does not hang on an IndexedDB database that is waiting o
 
 // A control that only a mouse can use looks the same in the page as one a keyboard can; pressing a key on it is how
 // the difference shows, so the result has to say it.
+test('clearStorage removes one key or all of them from both storages, and says what is left', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://app.test/', (route) => route.fulfill({ contentType: 'text/html', body: '<p>App</p>' }));
+    await page.goto('https://app.test/');
+    await page.evaluate(() => {
+      localStorage.setItem('login', 'a');
+      localStorage.setItem('draft', 'b');
+      sessionStorage.setItem('login', 'c');
+    });
+    const one = await executeToolCall(page, { id: '1', name: 'clearStorage', input: { name: 'login' } });
+    assert.match(one.snapshot, /localStorage keys: draft; sessionStorage keys: \(none\)/);
+    const all = await executeToolCall(page, { id: '2', name: 'clearStorage', input: {} });
+    assert.match(all.snapshot, /localStorage keys: \(none\); sessionStorage keys: \(none\)/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a downloaded text file is shown with its content', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<a id="export" download="tasks.csv" href="data:text/csv,task,done%0AWater,no">Export</a>');
+    const result = await executeToolCall(page, { id: '1', name: 'download', input: { locator: '#export' } });
+    assert.match(
+      result.snapshot,
+      /Download - tasks\.csv \(18 bytes\)\. The file is text \(UTF-8, 2 lines\):\n> task,done\n> Water,no$/,
+    );
+  } finally {
+    await browser.close();
+  }
+});
+
+test('pressKey says where the keyboard focus is after the key', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <label>Title <input id="title" value="secret draft"></label>
+      <textarea id="trap" aria-label="Note" onkeydown="if (event.key === 'Tab') event.preventDefault()"></textarea>
+      <button id="remove" onclick="this.remove()">Remove</button>
+      <input id="unnamed" value="secret draft">
+    `);
+    const focusAfter = async (locator: string, key: string) => {
+      const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key } });
+      return /^Keyboard: (.*)$/m.exec(result.snapshot)?.[1];
+    };
+    assert.equal(await focusAfter('#title', 'Tab'), 'the focus is now on textarea "Note".');
+    assert.equal(await focusAfter('#trap', 'Tab'), 'the focus stayed on textarea "Note".');
+    assert.equal(await focusAfter('#title', 'a'), 'the focus stayed on input "Title".', 'the value is not repeated');
+    assert.equal(await focusAfter('#unnamed', 'a'), 'the focus stayed on input without a name.');
+    assert.match((await focusAfter('#remove', 'Enter')) ?? '', /^the focus is on no element/);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('pressKey says when its element cannot take keyboard focus, and stays quiet when it can', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

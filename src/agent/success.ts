@@ -63,10 +63,14 @@ function lineReportsSuccess(line: string): boolean {
 /** The lines of a snapshot that report a success, trimmed. */
 export function successLines(snapshot: string): string[] {
   const signInForm = SIGN_IN_FORM.test(snapshot);
-  return snapshot
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line && (lineReportsSuccess(line) || (!signInForm && WELCOME_BACK.test(line))));
+  return (
+    snapshot
+      .split('\n')
+      .map((line) => line.trim())
+      // The name of the focused control ("Added to cart") and the text of a downloaded file report nothing.
+      .filter((line) => !/^(?:Keyboard: |Download - |> )/.test(line))
+      .filter((line) => line && (lineReportsSuccess(line) || (!signInForm && WELCOME_BACK.test(line))))
+  );
 }
 
 export function looksLikeSuccessBySnapshot(snapshot: string): boolean {

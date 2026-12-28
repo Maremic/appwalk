@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pageContent } from '../../src/agent/page-content.js';
-import { PERSONAS } from '../../src/agent/personas.js';
+import { PERSONA_GROUPS } from '../../src/agent/personas.js';
 import { ChatAgent } from '../../src/chat/chat-agent.js';
 import { guideText } from '../../src/chat/guide.js';
 import { shortenPage } from '../../src/chat/page-update.js';
@@ -19,13 +19,18 @@ test('every setting of the configuration file is either offered or refused with 
   }
 });
 
-test('the guide tells of every persona, and some ask for something first', () => {
+test('the guide tells of every persona in its group, and some ask for something first', () => {
   const guide = guideText();
-  for (const [key, { name, summary }] of Object.entries(PERSONAS)) {
-    assert.ok(guide.includes(`- ${key}: ${name}. ${summary}`), key);
+  for (const { title, question, personas } of PERSONA_GROUPS) {
+    const [, group] = guide.split(`${title}: ${question}\n`);
+    assert.ok(group, title);
+    const listed = group.split('\n\n')[0]!;
+    for (const [key, { name, summary }] of Object.entries(personas)) {
+      assert.ok(listed.includes(`- ${key}: ${name}. ${summary}`), key);
+    }
   }
   assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'rosa' }] }), /Rosa, the Regular needs a login/);
-  assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), /name their folder/);
+  assert.doesNotThrow(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), 'the sample files are enough');
 });
 
 test('a setup without an address or personas says what to ask for', () => {
@@ -121,6 +126,9 @@ test('a page is sent again only where it changed', () => {
   assert.match(noted, /changed[\s\S]*Opened tab: tab-1\./);
   assert.doesNotMatch(noted, /Row/);
   assert.match(shortenPage(answer(before), withNote), /^The page is unchanged\./);
+
+  const stayed = `${before}\n\nKeyboard: the focus stayed on textbox "Note".`;
+  assert.match(shortenPage(answer(stayed), stayed), /Keyboard: the focus stayed on textbox "Note"/);
 
   const shorter = shortenPage(answer(page(rows.slice(0, 39))), before);
   assert.match(shorter, /replaces 1 line\(s\), the first was: - listitem: Row 39/);

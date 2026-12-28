@@ -5,9 +5,6 @@ import type { CliArgs } from '../cli/args.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
 import { CONFIG_KEYS, expandStrings, validateConfig, type AppwalkConfig } from '../config.js';
 
-/** Personas that explore as a signed-in user, so without a login they have nothing to do. */
-export const SIGNED_IN_PERSONAS: readonly string[] = ['rosa', 'iris', 'gail'];
-
 type Setting = Exclude<(typeof CONFIG_KEYS)[number], 'version'>;
 
 /** Settings of the configuration file that a chat does not take, with the reason. */
@@ -36,7 +33,8 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
     'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
   responses:
     '{"maxVariants": number}: how many changed server responses to try for each thing that worked, such as an empty list or another status. You propose them when asked. Default: 0.',
-  uploads: 'Files a persona may upload: {"dir": folder}. Uma needs them. Default: none.',
+  uploads:
+    'Files a persona may upload: {"dir": folder}. Default: only the sample files of Appwalk, which Uma and Dana use.',
   browser: 'Only chromium. Default: chromium.',
   trace: 'true: also save Playwright traces, for programmers. Default: false.',
   output: `The folder for the report and the tests. Default: ${output}.`,
@@ -73,14 +71,11 @@ export function planWalk(settings: Record<string, unknown>): CliArgs {
   return args;
 }
 
-/** Some personas need something from the user first. */
+/** Some personas need a login from the user first. */
 function assertPersonasReady(args: CliArgs): void {
   for (const { persona = '', account = DEFAULT_ACCOUNT } of args.runs ?? []) {
-    if (persona === 'uma' && !args.uploadsDir) {
-      throw new Error('Uma uploads files. Ask the user for some, and name their folder in "uploads".');
-    }
-    if (SIGNED_IN_PERSONAS.includes(persona) && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
-      throw new Error(`${PERSONAS[persona]!.name} needs a login. Ask the user for one, as the guide says.`);
+    if (PERSONAS[persona]?.needsLogin && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
+      throw new Error(`${PERSONAS[persona].name} needs a login. Ask the user for one, as the guide says.`);
     }
   }
 }

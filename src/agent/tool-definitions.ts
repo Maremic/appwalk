@@ -132,6 +132,22 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     },
   },
   {
+    name: 'clearStorage',
+    description:
+      "Delete one named key from the page's localStorage and sessionStorage, or everything in both when name is omitted. Many applications keep the login there instead of in a cookie. A page that is open may still hold it in memory, so reload afterwards. The result lists the keys that are left.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 256,
+          description: 'Key to delete; omit to delete everything.',
+        },
+      },
+    },
+  },
+  {
     name: 'goForward',
     description: 'Navigate forward to the next page in browser history (undoes a goBack).',
     inputSchema: { type: 'object', properties: {} },
@@ -198,7 +214,8 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: 'download',
-    description: 'Click a download control and wait for a file download to complete.',
+    description:
+      'Click a download control and wait for a file download to complete. The result says what kind of file it is and, for a text file (CSV, JSON, calendar, Markdown and others), shows its content.',
     inputSchema: { type: 'object', properties: locatorProp, required: ['locator'] },
   },
   {
@@ -295,7 +312,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'apiRequest',
     description:
-      "Sends a real, direct GET or HEAD HTTP request using the current session's cookies — reaches the API layer directly, not just what a rendered page happens to link to. Use it to check whether a URL or resource is actually protected server-side, independent of whether the UI exposes a link to it (e.g. a suspected admin endpoint, or a resource ID you only guessed at). Read-only: only GET and HEAD are supported, so this can't be used to mutate anything. Redirects are followed, and every address they lead to is checked against the same safety policy and allowed origins as the first one.",
+      "Sends a real, direct GET or HEAD HTTP request using the current session's cookies — reaches the API layer directly, not just what a rendered page happens to link to. Use it to check whether a URL or resource is actually protected server-side, independent of whether the UI exposes a link to it (e.g. a suspected admin endpoint, or a resource ID you only guessed at). Read-only: only GET and HEAD are supported, so this can't be used to mutate anything. Only cookies are sent: when the application keeps its login elsewhere (a token in localStorage), every request is refused, which says nothing about its protection. So request something of your own first; if that is refused too, judge by the page instead. Redirects are followed, and every address they lead to is checked against the same safety policy and allowed origins as the first one.",
     inputSchema: {
       type: 'object',
       properties: {
