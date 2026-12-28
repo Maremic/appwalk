@@ -58,7 +58,12 @@ function application() {
   });
 }
 
-async function report(persona: string, script: (base: string) => ScriptedStep[], maxSteps: number) {
+async function report(
+  persona: string,
+  script: (base: string) => ScriptedStep[],
+  maxSteps: number,
+  options: string[] = [],
+) {
   const directory = mkdtempSync(join(tmpdir(), 'appwalk-problems-'));
   const app = application();
   const base = `http://127.0.0.1:${await listen(app)}`;
@@ -68,7 +73,7 @@ async function report(persona: string, script: (base: string) => ScriptedStep[],
     const { code, log } = await runCli(
       [
         ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', persona],
-        ...['--output', output, '--max-steps', String(maxSteps)],
+        ...['--output', output, '--max-steps', String(maxSteps), ...options],
       ],
       { cwd: directory, modelPort: await listen(model) },
     );
@@ -207,6 +212,29 @@ test('a problem shown only by a check that failed is replayed, and gets a test t
   assert.equal(json.findings[0].status, 'suspected', log);
   assert.equal(json.summary.replayConfirmed, 1, log);
   assert.match(tests!, /navigation.*\.toBeVisible\(/);
+});
+
+test('a failed check of what the user expects confirms the problem reported with it', async () => {
+  const { json, tests, code, log } = await report(
+    'noah',
+    (base) => [
+      call('navigate', { url: `${base}/fare` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'containsText', locator: 'h1', value: 'Fare $347' }),
+      call('flowComplete', {
+        title: 'Read the fare',
+        summary: 'Opened the fare.',
+        outcome: 'problem',
+        problem: 'The fare is not $347.',
+      }),
+    ],
+    2,
+    ['--scope', 'Check the fare', '--expect', 'The fare is $347'],
+  );
+  assert.equal(json.findings[0].status, 'confirmed', log);
+  assert.equal(json.findings[0].summary, 'The fare is not $347.');
+  assert.equal(json.summary.suspectedFindings, 0);
+  assert.equal(code, 1, log);
+  assert.match(tests!, /\$347/, 'it still gets a test, which fails until the fare is right');
 });
 
 test('a copy button works in the run as it does for a user', async () => {

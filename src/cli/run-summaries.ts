@@ -221,6 +221,20 @@ export function unconfirmedFindingReason(replay: ReplayResult, hasEvidence: bool
 }
 
 /**
+ * Whether a check of an expectation the user wrote failed. Replay repeats such a check, and together with the problem
+ * the agent reported it needs no other rule: what is right was said by the user. The checks an agent makes up for
+ * itself when the user supplied no expectations do not count.
+ */
+export function contradictsUserExpectation(
+  observations: readonly ExpectationObservation[],
+  expectations: readonly string[] = [],
+): boolean {
+  return observations.some(
+    ({ status, expectationIndex }) => status === 'violated' && expectations[expectationIndex - 1] !== undefined,
+  );
+}
+
+/**
  * The problems agents reported that replay did not confirm. They come from the agent's own words alone, so they are
  * kept apart from confirmed findings, but a problem a persona saw must not be lost in the text of a flow because the
  * flow counted as completed, could not be replayed, or was never replayed at all.

@@ -43,6 +43,20 @@ The settings are the fields of the [configuration file](configuration.md), check
 
 By default Appwalk only reads. `safety.allow` in a chat takes only addresses of the tested application.
 
+## Say what is right
+
+A page that calculates something wrong looks fine: nothing fails, and the assistant can only guess. So write what has to come out, best with figures from an official source, and ask the assistant to take them as expectations (`expect`):
+
+```text
+A single filer with no children and an income of $15,000 gets a credit of about $347.
+```
+
+When a check of such an expectation fails, the assistant reports it as a problem, and Appwalk gets the same result when it repeats the steps, the report calls it a confirmed problem. Without an expectation it stays among the things to check by hand. The same holds for `--expect` on the command line.
+
+## When a persona fails
+
+A connection that breaks while Appwalk opens the start page is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**.
+
 ## Signing in
 
 Rosa, Iris and Gail explore as a signed-in user, and any other persona can. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings. A stored Playwright session (`auth.storageState`) works too.

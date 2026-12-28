@@ -7,6 +7,7 @@ import { resolveAuthMethod } from '../auth-method.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
 import { dismissKnownConsentBanner } from '../browser/consent.js';
 import { login } from '../browser/login.js';
+import { openStartPage } from '../browser/open-page.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { Logger } from '../logging/logger.js';
 import { installDestructiveActionGuard, type BlockedRequest, type SafetyConfig } from '../safety/guard.js';
@@ -39,14 +40,14 @@ export async function navigateOrLogin(
     : resolveAuthMethod({ storageState: args.storageStatePath, email: args.email, password: args.password });
   if (method === 'storageState') {
     logger.debug('browser.navigation_started', 'Navigating with preloaded storage state', { startUrl });
-    await page.goto(startUrl);
+    await openStartPage(page, startUrl);
     await dismissKnownConsentBanner(page);
   } else if (method === 'credentials' && args.email && args.password) {
     logger.debug('browser.navigation_started', 'Navigating with credential login', { startUrl });
     await login(page, startUrl, args.email, args.password, logger);
   } else {
     logger.debug('browser.navigation_started', 'Navigating as an anonymous session', { startUrl });
-    await page.goto(startUrl);
+    await openStartPage(page, startUrl);
     await dismissKnownConsentBanner(page);
   }
 }

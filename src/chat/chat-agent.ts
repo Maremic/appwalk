@@ -1,3 +1,4 @@
+import { pageContent } from '../agent/page-content.js';
 import type {
   LlmProvider,
   ProviderCallOptions,
@@ -35,6 +36,8 @@ export class ChatAgent implements LlmProvider {
   /** The assistant is done with the current persona, so whatever the exploration still asks ends it. */
   private finishing = false;
   private left = false;
+  /** Personas that ended by an error since the assistant was last asked. */
+  private failures: string[] = [];
   private actions = 0;
   private actedInRun = false;
   /** What the assistant was told so far, so that it is told only once in its one long conversation. */
@@ -85,11 +88,19 @@ export class ChatAgent implements LlmProvider {
     return this;
   }
 
+  /** The assistant hears of it with its next question: what it had planned for that persona is not for the next one. */
+  runFailed(persona: string, reason: string): void {
+    this.failures.push(
+      `The persona "${persona}" ended by an error and does not go on: ${pageContent(reason)} Do not take the actions you had planned for it now. What follows is for the next persona.`,
+    );
+  }
+
   start(params: Parameters<LlmProvider['start']>[0]): Promise<ProviderTurn> {
     // The exploration starts a new conversation for each flow. An assistant has only the one it is in, where the
     // instructions already stand.
     const briefing = this.briefingFor(params.systemPrompt, params.tools);
-    return this.ask(params.initialInput, [...briefing, params.initialInput].join('\n\n'), params);
+    const failures = this.failures.splice(0);
+    return this.ask(params.initialInput, [...failures, ...briefing, params.initialInput].join('\n\n'), params);
   }
 
   continue({ result, screenshot }: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {

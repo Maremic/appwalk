@@ -25,7 +25,7 @@ export const MAX_INVALID_FLOW_COMPLETES = 3;
 
 /** The answer to a `flowComplete` that no check of the flow supports. */
 export const MISSING_CHECK =
-  'Not completed yet: this flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was. Any other action is not carried out: it completes this flow the way you described it, and a new one starts.';
+  'Not completed yet, and the next action decides: anything but a check is not carried out, completes this flow the way you described it, and starts a new one. This flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
 
 /** What may still be done in a flow that was sent back for a check: the check, and getting its target into view. */
 const CHECKING_TOOLS: ReadonlySet<string> = new Set(['verifyExpectation', 'waitFor', 'scroll']);

@@ -157,3 +157,18 @@ test('a run its assistant has finished asks nothing more, and the next one does'
   void agent.nextRun().start(params);
   assert.match(agent.pendingQuestion!.text, /Page/);
 });
+
+test('the assistant hears first that a persona failed, even when that one never asked anything', () => {
+  const agent = new ChatAgent(() => undefined);
+  const params = { systemPrompt: 'You are Priya.', tools: [], initialInput: 'Page' };
+  agent.nextRun();
+  agent.runFailed('max', 'page.goto: net::ERR_CONNECTION_CLOSED');
+  void agent.nextRun().start(params);
+  assert.match(
+    agent.pendingQuestion!.text,
+    /^The persona "max" ended by an error[\s\S]*ERR_CONNECTION_CLOSED[\s\S]*You are Priya\./,
+  );
+  agent.act('click', {});
+  void agent.start(params);
+  assert.doesNotMatch(agent.pendingQuestion!.text, /max/, 'it is said once');
+});

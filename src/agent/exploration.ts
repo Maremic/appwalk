@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { openStartPage } from '../browser/open-page.js';
 import { captureScreenshot, toStepResult } from '../browser/snapshot.js';
 import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
@@ -204,7 +205,7 @@ export class Exploration {
   ): Promise<{ turn: ProviderTurn; flow: ActiveFlow }> {
     const { logger, startFlowPage } = this.options;
     if (startFlowPage) this.page = await startFlowPage(this.page);
-    await this.page.goto(initialUrl);
+    await openStartPage(this.page, initialUrl);
     const start = await toStepResult(this.page, this.redactor);
     const screenshot = await this.screenshot();
     const flow = this.beginFlow(previous.index + 1, start);

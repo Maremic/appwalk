@@ -105,12 +105,12 @@ Exit code is a process/CI signal only. The report does not assign a status to th
 
 The report uses four simple flow results. Discovery and replay remain supporting facts because they answer different questions. Runtime issues are observations, not a flow result; they are shown separately and do not change the flow result by themselves:
 
-| Result            | Meaning                                                                                                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Confirmed to work | Replay confirmed the flow and no problem was reported in it. Runtime issues, when present, are shown separately on the flow.                                                                              |
-| To check          | The agent described a problem that Appwalk could not settle. The note on the flow says why. Check it by hand: it may not be a bug, even when replay reached the same result and the flow has a test.      |
-| Confirmed problem | The agent reported a problem and replay reproduced the evidence for it, or replay came across the same [faulty page](#faulty-pages) as the persona.                                                       |
-| Not confirmed     | Replay did not confirm the flow, or the evidence was insufficient. The flow page includes the failed step, error, last URL, and last captured page state when an action failed. It is not proof of a bug. |
+| Result            | Meaning                                                                                                                                                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Confirmed to work | Replay confirmed the flow and no problem was reported in it. Runtime issues, when present, are shown separately on the flow.                                                                                                                              |
+| To check          | The agent described a problem that Appwalk could not settle. The note on the flow says why. Check it by hand: it may not be a bug, even when replay reached the same result and the flow has a test.                                                      |
+| Confirmed problem | The agent reported a problem and replay reproduced the evidence for it, a check of one of your [expectations](getting-started.md#6-use-a-focused-exploration) failed in both, or replay came across the same [faulty page](#faulty-pages) as the persona. |
+| Not confirmed     | Replay did not confirm the flow, or the evidence was insufficient. The flow page includes the failed step, error, last URL, and last captured page state when an action failed. It is not proof of a bug.                                                 |
 
 Supporting facts shown on a flow are:
 
