@@ -4,7 +4,7 @@
 
 # appwalk
 
-### Let AI walk your app.<br>Keep only what replays.
+### Let AI walk your app.<br>Find the bugs before your users do.
 
 [![npm version](https://img.shields.io/npm/v/%40kubstack%2Fappwalk.svg)](https://www.npmjs.com/package/@kubstack/appwalk)
 [![CI](https://github.com/kubstack/appwalk/actions/workflows/ci.yml/badge.svg)](https://github.com/kubstack/appwalk/actions/workflows/ci.yml)
@@ -16,7 +16,7 @@
 
 </div>
 
-appwalk sends an AI through your web app like a real user, replays every journey it finds in a clean browser, and turns the ones that hold up into plain Playwright tests. The bugs it runs into are in the report, with the steps to repeat them.
+appwalk sends AI personas through your web app like real users. It reports the problems they find, with the steps to repeat them, and turns the journeys that hold up into plain Playwright tests.
 
 ## Get started
 

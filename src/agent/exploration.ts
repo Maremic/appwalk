@@ -4,15 +4,16 @@ import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../pro
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import { actionLabel } from './action-labels.js';
-import { ActiveFlow, finalStateOf, markRecords, type RecordMarks } from './active-flow.js';
+import { ActiveFlow, finalStateOf, markRecords, type FlowEnding, type RecordMarks } from './active-flow.js';
 import {
   actionBudgetCost,
   actionDescription,
   actionFailureReason,
   aggregateExpectationResults,
+  belongsToCheck,
   checkpointInput,
   DEFAULT_CONTEXT_CHECKPOINT_ACTIONS,
-  hasMetCheck,
+  hasCheckOf,
   MAX_EMPTY_FLOW_ENDINGS,
   MAX_INVALID_FLOW_COMPLETES,
   MISSING_CHECK,
@@ -95,39 +96,49 @@ export class Exploration {
     logger?.phase('Exploring flow 1');
 
     while (true) {
-      if (turn.type === 'text') return this.stopWithText(turn.text, flow);
-
-      const { toolCall } = turn;
-      if (toolCall.name === FLOW_COMPLETE.name) {
+      let ending: FlowEnding | undefined;
+      let droppedAction: ToolCall | undefined;
+      if (turn.type === 'tool_call' && turn.toolCall.name === FLOW_COMPLETE.name) {
+        const { toolCall } = turn;
         const input = this.completionInput(toolCall);
         if ('error' in input) {
           if (this.invalidFlowCompletes >= MAX_INVALID_FLOW_COMPLETES) return this.result('no_progress');
           turn = await this.answer(toolCall, `Error: ${input.error}`);
           continue;
         }
-        const next = await this.completeFlow(flow, toolCall, input.valid);
-        if (next) {
-          // Text instead of a check ends nothing: the flow is completed the way the agent already said.
-          if (next.type === 'tool_call') turn = next;
+        ending = { toolCall, input: input.valid };
+        if (this.lacksCheck(flow, ending)) {
+          turn = await this.requestCheck(flow, ending);
           continue;
         }
+      } else if (flow.ending && !belongsToCheck(turn)) {
+        // Moving on instead of adding the missing check completes the flow the way the agent already said, so nothing
+        // done from here on ends up among its steps.
+        ending = flow.ending;
+        if (turn.type === 'tool_call') droppedAction = turn.toolCall;
+      }
+      if (ending) {
+        await this.completeFlow(flow, ending);
         if (this.emptyFlowEndings >= MAX_EMPTY_FLOW_ENDINGS) return this.result('no_progress');
         if (this.stepsRemaining <= 0) return this.result('completed');
         // Leftover budget after a flow ending must not just go unused.
-        ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow));
+        ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow, droppedAction));
         continue;
       }
+      if (turn.type === 'text') return this.stopWithText(turn.text, flow);
 
       // A final provider turn may still classify the last observed browser state as a
       // completed flow, but it must never be allowed to execute another browser action.
       if (this.actionCount >= maxSteps) break;
+      const { toolCall } = turn;
       const outcome = await this.act(flow, toolCall);
       const next = await this.nextTurn(systemPrompt, flow, toolCall, outcome);
       if (!next) break;
       turn = next;
     }
 
-    this.logIncomplete(flow);
+    if (flow.ending) await this.completeFlow(flow, flow.ending);
+    else this.logIncomplete(flow);
     return this.result('budget_exhausted');
   }
 
@@ -189,6 +200,7 @@ export class Exploration {
     systemPrompt: string,
     initialUrl: string,
     previous: ActiveFlow,
+    droppedAction: ToolCall | undefined,
   ): Promise<{ turn: ProviderTurn; flow: ActiveFlow }> {
     const { logger, startFlowPage } = this.options;
     if (startFlowPage) this.page = await startFlowPage(this.page);
@@ -197,7 +209,7 @@ export class Exploration {
     const screenshot = await this.screenshot();
     const flow = this.beginFlow(previous.index + 1, start);
     this.lastContextResetAt = this.actionCount;
-    const input = nextFlowInput(this.flows, start, this.stepsRemaining);
+    const input = nextFlowInput(this.flows, start, this.stepsRemaining, droppedAction);
     const turn = await this.startContext(systemPrompt, input, screenshot);
     logger?.phase(`Exploring flow ${flow.index + 1}`);
     logger?.debug('agent.turn_started', 'New agent context started for the next flow', {
@@ -258,35 +270,36 @@ export class Exploration {
     }
   }
 
-  /** Verifies and keeps the flow the agent says is complete. Returns the agent's answer instead when the flow was sent
-   * back for a check of its outcome. */
-  private async completeFlow(
-    flow: ActiveFlow,
-    toolCall: ToolCall,
-    input: Record<string, unknown>,
-  ): Promise<ProviderTurn | undefined> {
+  /** Whether to send a flow back for a check of its outcome. Once per flow: it may have nothing to check. */
+  private lacksCheck(flow: ActiveFlow, { input }: FlowEnding): boolean {
+    if (flow.ending || this.stepsRemaining <= 0) return false;
+    const { outcome } = readCompletion(input, this.redactor);
+    const steps = this.history.slice(flow.startIndex);
+    if (outcome === 'not_tested' || !finalStateOf(steps) || hasCheckOf(outcome, steps)) return false;
+    return !flow.verify(steps, outcome, this.options.persona, this.mode);
+  }
+
+  private async requestCheck(flow: ActiveFlow, ending: FlowEnding): Promise<ProviderTurn> {
+    flow.ending = ending;
+    this.options.logger?.debug('flow.check_requested', 'Agent completed a flow without a check of its outcome', {
+      flowIndex: flow.index,
+    });
+    try {
+      return await this.answer(ending.toolCall, MISSING_CHECK);
+    } catch (error) {
+      // The flow itself is complete, so it is kept before the failure ends the exploration.
+      await this.completeFlow(flow, ending);
+      throw error;
+    }
+  }
+
+  /** Verifies and keeps the flow the agent says is complete. */
+  private async completeFlow(flow: ActiveFlow, { toolCall, input }: FlowEnding): Promise<void> {
     const { logger, persona } = this.options;
     const completion = readCompletion(input, this.redactor);
     const steps = this.history.slice(flow.startIndex);
     const finalState = finalStateOf(steps);
     const verified = flow.verify(steps, completion.outcome, persona, this.mode);
-
-    let failure: { error: unknown } | undefined;
-    const lacksCheck = completion.outcome !== 'not_tested' && !verified && !hasMetCheck(steps);
-    // Asked once per flow: a flow that has nothing to check may be completed the same way again.
-    if (lacksCheck && !flow.askedForCheck && finalState && this.stepsRemaining > 0) {
-      flow.askedForCheck = true;
-      logger?.debug('flow.check_requested', 'Agent completed a flow without a check of its outcome', {
-        flowIndex: flow.index,
-      });
-      try {
-        return await this.answer(toolCall, MISSING_CHECK);
-      } catch (error) {
-        // The flow itself is complete, so it is kept before the failure ends the exploration.
-        failure = { error };
-      }
-    }
-
     const { finalText, title, problem } = completion;
     const result = await toStepResult(this.page, this.redactor);
     await this.record({ finalText, result, toolCall: { name: toolCall.name, input } }, flow);
@@ -298,7 +311,6 @@ export class Exploration {
       startUrl: flow.startUrl,
       startSnapshot: flow.startSnapshot,
     });
-    if (failure) throw failure.error;
     this.emptyFlowEndings = this.actionCount === flow.actionsBefore ? this.emptyFlowEndings + 1 : 0;
     if (problem) logger?.warn(`Flow ${this.flows.length}: possible problem — ${problem}`);
     logger?.success(`Flow ${this.flows.length} discovered${title ? `: ${title}` : ''}`);
@@ -309,7 +321,6 @@ export class Exploration {
       startUrl: flow.startUrl,
       finalUrl: finalState?.url,
     });
-    return undefined;
   }
 
   /** Carries out one tool call, records it as a step of the flow and charges it to the action budget. */
