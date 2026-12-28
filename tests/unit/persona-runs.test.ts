@@ -170,6 +170,24 @@ test('runs that sign in as the same account share it; runs without a sign-in sha
   assert.equal(waitingForSharedAccounts(anonymous), undefined);
 });
 
+test('a persona that explores signed out gets no login, unless its run names an account', () => {
+  const runs = createPersonaRuns(
+    baseArgs({
+      email: 'global@example.test',
+      password: 'global-secret',
+      runs: [
+        { name: 'A', persona: 'logan' },
+        { name: 'B', persona: 'noah' },
+        { name: 'C', persona: 'noah', account: 'nobody' },
+        { name: 'D', persona: 'owen', account: 'default' },
+      ],
+    }),
+  );
+  assert.deepEqual(runs.map(signedInAccountOf), [undefined, 'default', undefined, 'default']);
+  const [alone] = createPersonaRuns(baseArgs({ email: 'a@example.test', password: 'secret', personaName: 'owen' }));
+  assert.equal(signedInAccountOf(alone!), undefined);
+});
+
 test("the blocks a phase counts leave out a host's infrastructure beacon, as the report does", () => {
   const events = [
     {

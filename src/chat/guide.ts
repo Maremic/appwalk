@@ -6,9 +6,9 @@ const list = (entries: Array<[string, string]>) => entries.map(([key, text]) => 
 /** What `appwalk chat` tells an assistant that has never heard of Appwalk. */
 export function guideText(): string {
   const personas = PERSONA_GROUPS.map(({ title, question, personas }) => {
-    const entries = Object.entries(personas).map(([key, { name, summary, needsLogin }]): [string, string] => [
+    const entries = Object.entries(personas).map(([key, { name, summary, login }]): [string, string] => [
       key,
-      `${name}. ${summary}${needsLogin ? ' Needs a login.' : ''}`,
+      `${name}. ${summary}${login === 'required' ? ' Needs a login.' : ''}`,
     ]);
     return `${title}: ${question}\n${list(entries)}`;
   });

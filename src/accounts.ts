@@ -7,6 +7,12 @@ import type { AuthInputs } from './auth-method.js';
  */
 export const DEFAULT_ACCOUNT = 'default';
 
+/**
+ * The account that has no login: a run with it starts as an anonymous visitor even when the execution has logins. It
+ * is a name like any other, so replay and the generated tests of the run stay signed out as well.
+ */
+export const NOBODY = 'nobody';
+
 /** Lowercase, so a name is also a safe file-name part and an unambiguous environment-variable name. */
 const ACCOUNT_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 
@@ -29,6 +35,7 @@ export interface AccountSources {
 export function accountsOf(sources: AccountSources): Accounts {
   return {
     ...sources.accounts,
+    [NOBODY]: {},
     [DEFAULT_ACCOUNT]: {
       email: sources.email,
       password: sources.password,

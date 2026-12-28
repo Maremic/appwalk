@@ -175,12 +175,14 @@ test('named accounts are declared once and chosen by the runs', () => {
     '    account: bob',
     '  - name: Persona C',
     '    account: default',
+    '  - name: Persona D',
+    '    account: nobody',
   ]);
   assert.equal(config.accounts?.alice?.email, 'alice@example.test');
   assert.equal(config.accounts?.bob?.storageState, './bob-state.json');
   assert.deepEqual(
     config.runs?.map((run) => run.account),
-    ['alice', 'bob', 'default'],
+    ['alice', 'bob', 'default', 'nobody'],
   );
 });
 
@@ -196,6 +198,10 @@ test('an account is checked like the global auth, and its name like a file-name 
   assert.throws(
     () => configLoadedFrom(['accounts:', '  default:', '    storageState: ./a.json']),
     /accounts\.default is reserved/,
+  );
+  assert.throws(
+    () => configLoadedFrom(['accounts:', '  nobody:', '    storageState: ./a.json']),
+    /accounts\.nobody is reserved/,
   );
 });
 

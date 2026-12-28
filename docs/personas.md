@@ -39,24 +39,28 @@ Can people do what they came for?
 
 ### Devices and accessibility
 
-Does it work on a phone, without a mouse and without hovering?
+Does it work on a phone, without a mouse and without seeing the page?
 
 | Persona | Intent  | Focus                                                                                                                                                                                                                                                                                   |
 | ------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mia`   | journey | **The Mobile Baseline.** Runs on a real phone profile (viewport, touch, device identity) and sweeps across several flows checking layout and reachability, then looks at the main pages on a small phone and a tablet.                                                                  |
 | `kai`   | journey | **The Keyboard-only.** Completes a real flow using only the keyboard, to catch controls that ignore it, places it cannot leave, and focus that gets lost or goes in a confusing order. `click` and `doubleClick` are withheld from it, and a call to one is refused as a failed action. |
 | `hana`  | journey | **The Hoverless.** Finds hover-dependent content (menus, tooltips) and checks whether it's reachable without hovering, for touch/keyboard users.                                                                                                                                        |
+| `sam`   | journey | **The Screen Reader User.** Completes a real flow only from what a screen reader would announce (names, roles, headings, messages), to catch controls and errors that make sense only to those who see the page. It is never given screenshots.                                         |
 
 ### Correctness
 
 Does the application do and show what it should?
 
-| Persona | Intent    | Focus                                                                                                                                                                                                                     |
-| ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tara`  | journey   | **The Tweaker.** Commits to an earlier choice, lets its effect propagate (a total, a summary), then changes that choice and checks whether everything downstream updates instead of going stale.                          |
-| `casey` | journey   | **The Canceller.** Deliberately seeks out cancel, delete, remove, or unsubscribe actions and carries them through, then verifies that the removal took effect everywhere and that undo or a trash brings everything back. |
-| `della` | challenge | **The Decliner.** Gets to a real confirmation step for something consequential (delete, checkout, cancel) and backs out at the last moment, checking that nothing was committed anyway.                                   |
-| `ezra`  | journey   | **The Exporter.** Triggers a real file download or export, confirms that a real, non-empty file was produced, and compares what is in it with what the page shows.                                                        |
+| Persona  | Intent    | Focus                                                                                                                                                                                                                     |
+| -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tara`   | journey   | **The Tweaker.** Commits to an earlier choice, lets its effect propagate (a total, a summary), then changes that choice and checks whether everything downstream updates instead of going stale.                          |
+| `casey`  | journey   | **The Canceller.** Deliberately seeks out cancel, delete, remove, or unsubscribe actions and carries them through, then verifies that the removal took effect everywhere and that undo or a trash brings everything back. |
+| `della`  | challenge | **The Decliner.** Gets to a real confirmation step for something consequential (delete, checkout, cancel) and backs out at the last moment, checking that nothing was committed anyway.                                   |
+| `ezra`   | journey   | **The Exporter.** Triggers a real file download or export, confirms that a real, non-empty file was produced, and compares what is in it with what the page shows.                                                        |
+| `audrey` | journey   | **The Auditor.** Works out the numbers the application shows by itself (sums, shares, taxes, averages, counts) and compares the same number in every place where it appears.                                              |
+| `finn`   | journey   | **The Finder.** Searches, filters, sorts and pages through lists, and checks that the results are exactly the ones they should be: nothing missing, nothing extra, nothing twice.                                         |
+| `paige`  | journey   | **The Proofreader.** Reads the pages: dead links, placeholder or broken text, two statements that contradict each other, wrong units, mixed languages, and labels that promise something else than they do.               |
 
 ### Input
 
@@ -74,12 +78,13 @@ What does it do with unusual, wrong or extreme data?
 
 Who can reach what, and for how long?
 
-| Persona | Intent    | Focus                                                                                                                                                                                                                              |
-| ------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                                          |
-| `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR), an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist. |
-| `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.                    |
-| `eli`   | journey   | **The Expirer.** Removes the login mid-flow (a cookie or a stored token) to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.                       |
+| Persona | Intent    | Focus                                                                                                                                                                                                                                  |
+| ------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                                              |
+| `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR), an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist.     |
+| `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.                        |
+| `eli`   | journey   | **The Expirer.** Removes the login mid-flow (a cookie or a stored token) to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.                           |
+| `logan` | challenge | **The Locksmith.** Registers an account of its own and takes it through its life: a weak password, signing out, signing in again, changing the password and deleting the account, checking that each step really locks what it should. |
 
 ### Reliability
 
@@ -92,6 +97,8 @@ Does it survive interruptions, repeated actions and failures?
 | `talia` | challenge | **The Two-Tabber.** Edits and saves the same record from two open tabs of the same session, checking whether the second save detects the conflict or silently overwrites the first.                                                |
 | `gabe`  | challenge | **The Glitch.** Injects a targeted network failure (500, timeout, offline, malformed) or a full connectivity drop before a real request and checks whether the app recovers cleanly or ends up broken or duplicated.               |
 | `lena`  | journey   | **The Laggard.** Injects realistic network latency before a real request and checks loading states, duplicate submissions, and whether the result lands exactly once.                                                              |
+
+`rosa`, `iris` and `gail` explore as a signed-in user and need a [login](configuration.md#shared-login-credentials). `owen` and `logan` start signed out even when you give one. Any other persona signs in when there is a login; `account: nobody` in its run keeps it out.
 
 `uma` needs no files from you: Appwalk offers it its own [sample files](commands.md#browser-actions), valid and problematic ones. When your application expects a certain content, such as an import of its own format, put such files into the upload directory (`./agent-inputs/uploads` by default, or `--uploads-dir`). The agent is told which files exist and picks by name and size, so descriptive names such as `empty-import.csv` help.
 

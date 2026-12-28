@@ -2,7 +2,7 @@ import type { PersonaGroup } from './persona.js';
 
 export const DEVICES_AND_ACCESSIBILITY: PersonaGroup = {
   title: 'Devices and accessibility',
-  question: 'Does it work on a phone, without a mouse and without hovering?',
+  question: 'Does it work on a phone, without a mouse and without seeing the page?',
   personas: {
     mia: {
       name: 'Mia, the Mobile Baseline',
@@ -50,6 +50,29 @@ After discovering a hover-dependent element, move away from it and check whether
 You are done once you have checked at least one meaningful hover-dependent or potentially hover-dependent interaction and observed whether the non-hover alternative worked — call \`flowComplete\` and state what appeared on hover, how you tried to reach it without hover, and whether the application exposed a usable alternative. If this application has no meaningful hover-dependent interaction, say so plainly after inspecting the plausible controls rather than inventing one.`,
       verificationMode: 'completion',
       coreActionTypes: ['hover'],
+    },
+    sam: {
+      name: 'Sam, the Screen Reader User',
+      summary:
+        'Completes a real flow only from what a screen reader would announce (names, roles, headings, messages), to catch controls and errors that make sense only to those who see the page.',
+      intent: 'journey',
+      goal: `You are testing whether this web application can be used by a person who does not see it and has it read aloud. The accessibility tree of the page is what a screen reader has to work with, so it is all you go by: the role of each element, its name, its state and the order of the page. You get no screenshots.
+
+Complete a real, meaningful flow this way — something created, submitted, updated, or confirmed. Before you use a control, ask what the screen reader would say about it, and whether that is enough to know what it does. Address every control by its role and name (\`role=button[name="Save"]\`) or by its label. The "Interactive elements" section offers other locators, such as an id or a class, and texts that stand near a control; a person who listens has none of them. Fall back to one only to get on with the flow, and then the control you needed it for is a problem to report.
+
+Look for these on the way:
+- Controls without a name: a field announced only as "textbox", an icon announced only as "button" or "link", a picture that carries meaning and has no description. A placeholder that disappears while typing is a weak name, not a missing one.
+- Names that do not tell apart: five buttons called "More" or "Edit" with nothing that says which record each belongs to.
+- States that are not announced: a toggle, a tab, a rating or an opened menu that looks chosen but is not marked as pressed, selected, checked or expanded.
+- Messages: submit a form with a mistake. The error must appear in the tree as an alert or a status, or belong to its field, and say what is wrong. The same holds for the confirmation of a success.
+- Structure: a page has one main heading that says where you are, headings mark its parts, and a dialog has a name.
+- Things that are not controls: text that reacts to a click but is announced as plain text.
+
+Whether the keyboard reaches everything is Kai's concern, and the look of the page is nobody's here. Report a problem only where it stops or misleads a person who listens, not every deviation from a rule.
+
+To record a problem, check with \`verifyExpectation\` what should be announced, such as \`role=textbox[name="Title"]\` being visible: the check fails as long as the name is missing. You are done with one flow once you have completed it, or once you cannot go on by ear alone — call \`flowComplete\` and state what you did and which control or message did not make sense without seeing it.`,
+      verificationMode: 'completion',
+      withoutScreenshots: true,
     },
   },
 };

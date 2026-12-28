@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
-import { DEFAULT_ACCOUNT, isValidAccountName } from './accounts.js';
+import { DEFAULT_ACCOUNT, isValidAccountName, NOBODY } from './accounts.js';
 import { SAFE_METHODS_TEXT } from './safety/methods.js';
 import { normalizeOrigin } from './safety/origin-policy.js';
 import { webUrlProblem } from './url.js';
@@ -17,7 +17,8 @@ export interface RunConfig {
   maxSteps?: number;
   scope?: string;
   expect?: string[];
-  /** The account this run signs in as: a name under `accounts`, or `default` (the global `auth`) when omitted. */
+  /** The account this run signs in as: a name under `accounts`, `default` (the global `auth`), or `nobody`. When omitted,
+   * `default`, unless the persona explores signed out. */
   account?: string;
 }
 
@@ -322,12 +323,15 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
   if (config.auth !== undefined) {
     validateAccount(config.auth, 'auth', path);
   }
-  const accountNames = new Set<string>([DEFAULT_ACCOUNT]);
+  const accountNames = new Set<string>([DEFAULT_ACCOUNT, NOBODY]);
   if (config.accounts !== undefined) {
     const accounts = validateObject(config.accounts, 'accounts', path);
     for (const [name, account] of Object.entries(accounts)) {
       if (name === DEFAULT_ACCOUNT) {
         throw new Error(`accounts.${name} is reserved in ${path}: the "auth" section defines the default account.`);
+      }
+      if (name === NOBODY) {
+        throw new Error(`accounts.${name} is reserved in ${path}: it means a run without a login.`);
       }
       if (!isValidAccountName(name)) {
         throw new Error(
@@ -401,7 +405,7 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
       if (runConfig.account !== undefined) {
         if (!isNonEmptyString(runConfig.account) || !accountNames.has(runConfig.account)) {
           throw new Error(
-            `runs[${index}].account must name an account declared under accounts (or "${DEFAULT_ACCOUNT}") in ${path}.`,
+            `runs[${index}].account must name an account declared under accounts (or "${DEFAULT_ACCOUNT}" or "${NOBODY}") in ${path}.`,
           );
         }
       }
