@@ -2,6 +2,7 @@ import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
 import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
 import type { FlowOutcome } from './loop-types.js';
+import type { PersonaIntent } from './personas.js';
 import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
 
 export type VerificationMode =
@@ -13,8 +14,9 @@ export type VerificationMode =
   | 'consistency'
   | 'visual'
   | 'removal'
-  /** Never a persona's own: added by `verificationModesFor`. */
-  | 'checked';
+  /** Never a persona's own: these two are added by `verificationModesFor`. */
+  | 'checked'
+  | 'contradicted';
 
 export interface VerificationContext {
   flowStartUrl: string;
@@ -314,12 +316,17 @@ function showsSomethingNew(expectation: ExpectationObservation, ctx: Verificatio
  * by the words of the page ("removed", "denied"), which no list of words can do for every application and language. So
  * when the agent judged that the application behaved as it should, a check it recorded of something new counts too.
  * Not for the two modes that must not take the agent's word: that nothing was committed, and that a failure happened.
+ *
+ * When the agent reported a problem, a check that failed is what shows it. For a challenge persona such a flow stays
+ * unverified, as that is what makes it a finding to confirm.
  */
 export function verificationModesFor(
   mode: VerificationMode | VerificationMode[],
   outcome: FlowOutcome,
+  intent: PersonaIntent | undefined,
 ): VerificationMode[] {
   const modes = Array.isArray(mode) ? mode : [mode];
+  if (outcome === 'problem') return intent === 'challenge' ? modes : [...modes, 'contradicted'];
   const takesNoWord = modes.some((candidate) => candidate === 'preservation' || candidate === 'recovery');
   return outcome === 'as_expected' && !takesNoWord ? [...modes, 'checked'] : modes;
 }
@@ -344,6 +351,8 @@ function verifySingle(mode: VerificationMode, ctx: VerificationContext): boolean
       return hasExplicitConsistencyExpectation(ctx);
     case 'checked':
       return ctx.expectations?.some((expectation) => showsSomethingNew(expectation, ctx)) ?? false;
+    case 'contradicted':
+      return ctx.expectations?.some((expectation) => expectation.status === 'violated') ?? false;
     case 'visual':
       return hasExplicitMetExpectation(ctx) || hasNewVisualSignal(ctx);
     default:

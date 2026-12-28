@@ -160,3 +160,23 @@ test('a suspicion that replay repeats is described the same everywhere, and its 
   assert.match(html, /verified in discovery · replay confirmed/);
   assert.match(tests!, /listitem.*\.toHaveCount\(1\);/);
 });
+
+test('a problem shown only by a check that failed is replayed, and gets a test that fails while it is there', async () => {
+  const { json, tests, log } = await report(
+    'noah',
+    (base) => [
+      call('navigate', { url: `${base}/fare` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'role=navigation' }),
+      call('flowComplete', {
+        title: 'Look for the menu',
+        summary: 'Opened the fare.',
+        outcome: 'problem',
+        problem: 'The fare has no menu.',
+      }),
+    ],
+    2,
+  );
+  assert.equal(json.findings[0].status, 'suspected', log);
+  assert.equal(json.summary.replayConfirmed, 1, log);
+  assert.match(tests!, /navigation.*\.toBeVisible\(/);
+});

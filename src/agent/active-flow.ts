@@ -1,4 +1,5 @@
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
+import type { ToolCall } from '../providers/provider.js';
 import type { StepResult } from '../types.js';
 import { CreatedNumbers } from './created-numbers.js';
 import { lastStepResult } from './loop-helpers.js';
@@ -32,12 +33,18 @@ export function finalStateOf(steps: LoopStep[]): StepResult | undefined {
   return performedAnyAction(steps) ? lastStepResult(steps) : undefined;
 }
 
+/** The `flowComplete` call that ends a flow, with its checked input. */
+export interface FlowEnding {
+  toolCall: ToolCall;
+  input: Record<string, unknown>;
+}
+
 /** The flow being explored: where it started and what its actions caused. Every flow gets a new one. */
 export class ActiveFlow {
   readonly startUrl: string;
   readonly startSnapshot: string;
-  /** Whether the agent was already asked for the check this flow lacked; it is asked once. */
-  askedForCheck = false;
+  /** How the agent ended the flow, once it was sent back for the check it lacked. Only that check still belongs to it. */
+  ending: FlowEnding | undefined;
   private readonly startMarks: RecordMarks;
   private readonly createdNumbers: CreatedNumbers;
   private readonly finalPage: FinalPageMarks;
@@ -96,7 +103,7 @@ export class ActiveFlow {
     // `coreActionTypes`, when set, gates the same way: rendered content alone can't prove the persona's defining
     // action happened (a failed attempt does not count), since apps render rejection/error states differently.
     if (!finalState || !performedCoreAction(persona?.coreActionTypes, steps)) return false;
-    return verifyFlow(verificationModesFor(mode, outcome), {
+    return verifyFlow(verificationModesFor(mode, outcome, persona?.intent), {
       flowStartUrl: this.startUrl,
       flowStartSnapshot: this.startSnapshot,
       finalUrl: finalState.url,

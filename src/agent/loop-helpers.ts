@@ -1,5 +1,6 @@
 import { isValidBurstCount } from '../limits.js';
 import { isPointerInterceptionError } from '../browser/actions.js';
+import type { ProviderTurn, ToolCall } from '../providers/provider.js';
 import type { ExpectationObservation } from '../types.js';
 import type { ExpectationResult, FlowOutcome, FlowResult, LoopStep } from './loop-types.js';
 import type { Redactor } from '../security/redaction.js';
@@ -24,7 +25,14 @@ export const MAX_INVALID_FLOW_COMPLETES = 3;
 
 /** The answer to a `flowComplete` that no check of the flow supports. */
 export const MISSING_CHECK =
-  'Not completed yet: this flow has no passing check of its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
+  'Not completed yet: this flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was. Any other action is not carried out: it completes this flow the way you described it, and a new one starts.';
+
+/** What may still be done in a flow that was sent back for a check: the check, and getting its target into view. */
+const CHECKING_TOOLS: ReadonlySet<string> = new Set(['verifyExpectation', 'waitFor', 'scroll']);
+
+export function belongsToCheck(turn: ProviderTurn): boolean {
+  return turn.type === 'tool_call' && CHECKING_TOOLS.has(turn.toolCall.name);
+}
 
 /**
  * What the agent says about the flow it completed. It ends up in report titles and generated test names, and goes back
@@ -43,8 +51,12 @@ export function readCompletion(
   return { finalText, title, outcome, problem };
 }
 
-export function hasMetCheck(steps: readonly LoopStep[]): boolean {
-  return steps.some((step) => step.result?.expectation?.status === 'met');
+/** Whether a check backs the outcome: one that held, or for a problem also one that failed. */
+export function hasCheckOf(outcome: FlowOutcome, steps: readonly LoopStep[]): boolean {
+  return steps.some(({ result }) => {
+    const status = result?.expectation?.status;
+    return status === 'met' || (outcome === 'problem' && status === 'violated');
+  });
 }
 
 export function actionFailureReason(error: string): string {
@@ -155,7 +167,16 @@ ${lastActionNotes.length > 0 ? `\nResult of the last action:\n${lastActionNotes.
 ${remainingBudgetLine(remainingSteps)}`;
 }
 
-export function nextFlowInput(flows: FlowResult[], currentSnapshot: StepResult, remainingSteps: number): string {
+export function nextFlowInput(
+  flows: FlowResult[],
+  currentSnapshot: StepResult,
+  remainingSteps: number,
+  /** An action that ended the previous flow instead of being carried out. */
+  droppedAction?: ToolCall,
+): string {
+  const dropped = droppedAction
+    ? `Your last action (${droppedAction.name}) was not carried out, as it did not belong to the flow you had already completed. `
+    : '';
   const completedFlows = flows
     .slice(-5)
     .map(
@@ -163,7 +184,7 @@ export function nextFlowInput(flows: FlowResult[], currentSnapshot: StepResult, 
         `${index + 1}. ${clipForCheckpoint(flow.title ?? flow.finalText, CHECKPOINT_FLOW_SUMMARY_MAX_CHARS)}`,
     )
     .join('\n');
-  return `A previous flow is complete. Start a genuinely different flow from the current starting page. Do not repeat a completed flow or its exact inputs. Choose exactly one next tool call.
+  return `${dropped}A previous flow is complete. Start a genuinely different flow from the current starting page. Do not repeat a completed flow or its exact inputs. Choose exactly one next tool call.
 
 Completed flows:
 ${completedFlows || '(none)'}

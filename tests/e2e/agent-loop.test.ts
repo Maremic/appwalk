@@ -1178,19 +1178,30 @@ test('a flow completed without a check of its outcome is sent back once, and ver
   });
   const run = async (turns: ProviderTurn[], maxSteps: number) => {
     const page = await browser.newPage();
-    await page.setContent(
-      `<button id="remove" onclick="document.querySelector('#toast').textContent = 'Položka je v koši'">X</button><p id="toast"></p>`,
-    );
+    const html = `<button id="remove" onclick="document.querySelector('#toast').textContent = 'Položka je v koši'">X</button><p id="toast"></p>`;
+    await page.goto(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     const answers: string[] = [];
+    const started: string[] = [];
     const provider: LlmProvider = {
-      start: async () => turns.shift() ?? { type: 'text', text: 'Done.' },
+      start: async ({ initialInput }) => {
+        started.push(initialInput);
+        return turns.shift() ?? { type: 'text', text: 'Done.' };
+      },
       continue: async (result) => {
         answers.push(result.result);
         return turns.shift() ?? { type: 'text', text: 'Done.' };
       },
     };
-    const { flows } = await runAgentLoop(page, provider, { maxSteps, persona: PERSONAS.casey });
-    return { flows, asked: answers.filter((answer) => answer.startsWith('Not completed yet')).length };
+    const { flows, history } = await runAgentLoop(page, provider, { maxSteps, persona: PERSONAS.casey });
+    const actions = flows.map((flow) =>
+      history.slice(flow.startIndex, flow.endIndex + 1).map(({ toolCall }) => toolCall?.name),
+    );
+    return {
+      flows,
+      actions,
+      started,
+      asked: answers.filter((answer) => answer.startsWith('Not completed yet')).length,
+    };
   };
   try {
     const checked = await run([remove, complete, check, complete], 2);
@@ -1203,6 +1214,27 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     const insisted = await run([remove, complete, complete], 3);
     assert.equal(insisted.asked, 1, 'asked once, then taken as it is');
     assert.equal(insisted.flows[0]?.verified, false);
+
+    const movedOn = await run([remove, complete, remove, remove, complete, complete], 9);
+    assert.deepEqual(
+      movedOn.actions,
+      [
+        ['click', 'flowComplete'],
+        ['click', 'flowComplete'],
+      ],
+      'what follows is not added to the flow',
+    );
+    assert.match(movedOn.started[1]!, /Your last action \(click\) was not carried out/);
+
+    const cutShort = await run([remove, complete, check, { type: 'text', text: '' }], 9);
+    assert.deepEqual(cutShort.actions, [['click', 'verifyExpectation', 'flowComplete']]);
+    assert.equal(cutShort.flows[0]?.verified, true);
+
+    const missing = turn('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: '#undo' });
+    const problem = { outcome: 'problem', summary: 'Removed the item.', problem: 'It cannot be undone.' };
+    const shown = await run([remove, missing, turn('flowComplete', problem)], 9);
+    assert.equal(shown.asked, 0, 'the check that failed shows the problem');
+    assert.equal(shown.flows[0]?.verified, true);
 
     const noBudget = await run([remove, complete], 1);
     assert.equal(noBudget.asked, 0, 'there is no action left to check with');

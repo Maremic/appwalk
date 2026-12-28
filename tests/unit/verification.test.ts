@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FlowOutcome } from '../../src/agent/loop-types.js';
+import type { PersonaIntent } from '../../src/agent/personas.js';
 import type { ExpectationObservation } from '../../src/types.js';
 import {
   performedAnyAction,
@@ -779,7 +780,7 @@ test('a flow the agent judged as expected is verified by a check of something ne
   const start = '- heading "Tasks"\n- link "Buy paint"';
   const verify = (outcome: FlowOutcome, expectation: Partial<ExpectationObservation>, mode: VerificationMode) =>
     verifyFlow(
-      verificationModesFor(mode, outcome),
+      verificationModesFor(mode, outcome, 'journey'),
       context({
         flowStartSnapshot: start,
         expectations: [
@@ -802,5 +803,17 @@ test('a flow the agent judged as expected is verified by a check of something ne
   assert.equal(verify('as_expected', { value: 'Buy paint' }, 'removal'), false, 'it was there from the start');
   assert.equal(verify('as_expected', { ...moved, status: 'violated' }, 'removal'), false, 'the check did not hold');
   assert.equal(verify('as_expected', moved, 'recovery'), false, 'no failure happened to recover from');
-  assert.deepEqual(verificationModesFor('preservation', 'as_expected'), ['preservation']);
+  assert.deepEqual(verificationModesFor('preservation', 'as_expected', 'challenge'), ['preservation']);
+});
+
+test('a problem is shown by a check that failed, except to a challenge persona, whose finding it stays', () => {
+  const verify = (outcome: FlowOutcome, status: ExpectationObservation['status'], intent: PersonaIntent) =>
+    verifyFlow(
+      verificationModesFor('rejection', outcome, intent),
+      context({ expectations: [{ expectationIndex: 1, status, assertion: 'visible', locator: 'nav', detail: '' }] }),
+    );
+  assert.equal(verify('problem', 'violated', 'journey'), true);
+  assert.equal(verify('problem', 'unknown', 'journey'), false, 'the check was not decided');
+  assert.equal(verify('as_expected', 'violated', 'journey'), false, 'the agent saw no problem');
+  assert.equal(verify('problem', 'violated', 'challenge'), false);
 });
