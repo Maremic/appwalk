@@ -28,6 +28,7 @@ import {
 } from './loop-helpers.js';
 import type { AgentLoopOptions } from './loop-options.js';
 import type { FlowResult, LoopResult, LoopStep, LoopStopReason } from './loop-types.js';
+import { LookSurvey } from './look-survey.js';
 import { pageContent } from './page-content.js';
 import { pageRequestsNote } from './page-requests.js';
 import { buildSystemPrompt } from './system-prompt.js';
@@ -72,6 +73,8 @@ export class Exploration {
   private invalidFlowCompletes = 0;
   /** The model has ended the exploration, and at most completes the flow it is in. */
   private ending = false;
+  /** What was measured about the look of the application, for a persona that judges it. */
+  private readonly look: LookSurvey | undefined;
   /** How much of what was left out the model has been told in its current conversation. */
   private leftOutTold: ReadonlySet<string> = new Set();
 
@@ -89,6 +92,7 @@ export class Exploration {
       uploadInputs: options.uploadInputs,
     };
     this.offeredTools = TOOL_DEFINITIONS.filter((tool) => !options.persona?.forbiddenTools?.includes(tool.name));
+    this.look = options.persona?.judgesLook ? new LookSurvey(this.redactor) : undefined;
     this.tabs = options.tabRegistryHandle ?? { tabs: new Map() };
   }
 
@@ -196,7 +200,7 @@ export class Exploration {
     return this.showsScreenshots() ? captureScreenshot(this.page, { maskInputs: true }) : undefined;
   }
 
-  private startContext(
+  private async startContext(
     systemPrompt: string,
     initialInput: string,
     screenshot: string | undefined,
@@ -204,7 +208,8 @@ export class Exploration {
   ): Promise<ProviderTurn> {
     const { signal } = this.options;
     this.leftOutTold = new Set();
-    const input = [initialInput, ...this.leftOutNotes()].join('\n\n');
+    this.look?.forgetTold();
+    const input = [initialInput, ...this.leftOutNotes(), ...(await this.lookNotes())].join('\n\n');
     return this.provider.start({
       systemPrompt,
       tools: this.offeredTools,
@@ -213,6 +218,10 @@ export class Exploration {
       signal,
       beforeEnding,
     });
+  }
+
+  private async lookNotes(): Promise<string[]> {
+    return (await this.look?.notesOn(this.page)) ?? [];
   }
 
   /** What pages were not given since the model was last told, so that it does not take the effect for a problem. */
@@ -473,7 +482,13 @@ export class Exploration {
     else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
     const observed = result ? pageObservation(result) : `Error:\n${pageContent(error!)}`;
-    return { step, notes, resultText: [observed, ...notes, remainingBudgetLine(this.stepsRemaining)].join('\n') };
+    return {
+      step,
+      notes,
+      resultText: [observed, ...notes, ...(await this.lookNotes()), remainingBudgetLine(this.stepsRemaining)].join(
+        '\n',
+      ),
+    };
   }
 
   /** Why a tool call is not carried out at all, if it is not. */
