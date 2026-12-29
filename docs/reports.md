@@ -37,6 +37,16 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts`; add it to your `.gitignore` and never commit it.                                                            |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |
 
+## Where your data goes
+
+- **To us: nothing.** Appwalk has no telemetry and collects no statistics.
+- **To the AI you choose**: what the pages of the tested application show, their addresses and errors, what is in the text files it downloads and the server answers it asks for, and captured JSON responses when response variants are turned on. With an API key that is the provider you set (Ollama can run on your own computer); in a chat it is the assistant you write to. Pictures of the pages are sent only when screenshots are turned on. Known secrets are taken out first, as described in [Data handling](#data-handling).
+- **On the computer where Appwalk runs**: reports, evidence and generated tests. In a chat on the web that computer belongs to the provider of the assistant.
+- **To other sites**: whatever the tested pages load by themselves, as in any browser. [`safety.loadOnlyFrom`](configuration.md#safety) limits it.
+- **Opening `report.html`** loads its font from Google Fonts (`fonts.googleapis.com` and `fonts.gstatic.com`), so Google sees your IP address, but nothing from the report. Without a connection the report uses a font of your system.
+
+Installing Appwalk and its browser downloads them from npm and Playwright.
+
 ## Data handling
 
 Textual evidence, reports, discovery metadata, browser snapshots, console/runtime messages, response

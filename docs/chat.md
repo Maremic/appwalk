@@ -17,6 +17,12 @@ At the end you get the problems it found, with the steps to repeat them, and the
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: no setting was needed when this was tried.
 
+## Only sites you may test
+
+Name only a site you own or have permission to test. Some personas try what a site should refuse, such as opening the records of another user, and with your permission a walk can change or delete data for real.
+
+What Appwalk reads on the site becomes part of the conversation, so it goes to the provider of the assistant. The report and the evidence stay on the computer where the assistant runs its code, which on the web is one of the provider, until it hands them to you. More in [Where your data goes](reports.md#where-your-data-goes).
+
 ## Commands
 
 You do not need these; the assistant does. Each is `appwalk chat <command>`. `<walk>` is the name that `prepare` gives a walk, such as `walk-3f9a1c`.
